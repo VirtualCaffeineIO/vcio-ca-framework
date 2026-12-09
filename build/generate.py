@@ -22,6 +22,11 @@ INTUNE_ENROLL = "d4ebce55-015a-49b5-a083-c84d1797ae8c"
 MYAPPS = "2793995e-0a7d-40d7-bd35-6968ba142197"
 EXO = "00000002-0000-0ff1-ce00-000000000000"
 SPO = "00000003-0000-0ff1-ce00-000000000000"
+# Microsoft Teams Services. App ID read 2026-12-08 from
+# https://learn.microsoft.com/power-platform/admin/apps-to-allow ; named as a
+# token protection resource in
+# https://learn.microsoft.com/entra/identity/conditional-access/deployment-guide-token-protection-windows
+TEAMS = "cc15fd57-2c6c-4117-a88c-83b1d56b4bbe"
 APP_PLACEHOLDER = "REPLACE-WITH-APP-ID"
 
 AUTHSTR_MFA = ("00000000-0000-0000-0000-000000000002", "Multifactor authentication")
@@ -139,8 +144,34 @@ GUEST_NO_SP = "internalGuest,b2bCollaborationGuest,b2bCollaborationMember,b2bDir
 # Every standard-policy device filter is exactly this string (validator rule C5).
 FILTER_COMPLIANT = 'device.isCompliant -eq True'
 # A10 — the transition filter admits hybrid-joined devices as well, and lives
-# only in Transition/. ServerAd is the trustType value for a hybrid Entra join.
-FILTER_TRANSITION = 'device.isCompliant -eq True -or device.trustType -eq "ServerAd"'
+# only in Transition/. ServerAD is the trustType value for a hybrid Entra join.
+FILTER_TRANSITION = 'device.isCompliant -eq True -or device.trustType -eq "ServerAD"'
+# 2026.12.1 F: "ServerAD" is the documented trustType value for a Microsoft
+# Entra hybrid joined device (2026.9.1 wrote "ServerAd"). Whether the filter
+# comparison is case-sensitive is not documented; the value now matches Learn
+# exactly. https://learn.microsoft.com/entra/identity/conditional-access/concept-condition-filters-for-devices#supported-operators-and-device-properties-for-filters
+
+# 2026.12.1 F — the one other device filter the framework ships, and only on
+# the token protection policy (validator rule C5 allows it nowhere else).
+# Exclude mode: the device registration types Learn lists as unsupported for
+# token protection, which are otherwise blocked with status 1003:
+#   https://learn.microsoft.com/entra/identity/conditional-access/deployment-guide-token-protection-windows#known-limitations
+# Entra joined Cloud PCs, Entra joined Azure Virtual Desktop session hosts,
+# Entra joined Power Automate hosted machine groups, and Entra joined Azure
+# VMs. Learn's token protection page writes `systemLabels -eq "..."`; the
+# filter reference lists only Contains/NotContains for the systemLabels
+# collection, so -contains is used here (that page: Contains on a string
+# collection "indicates whether a specified string matches one of the whole
+# strings in the collection").
+# NOT included, because Learn gives no tenant-independent expression:
+# Autopilot self-deploying devices (filter on the tenant's own
+# enrollmentProfileName) and bulk-enrolled devices. Both are deployment
+# parameters in Docs/deployment-parameters.md.
+FILTER_TOKEN_PROTECTION = (
+    '(device.systemLabels -contains "CloudPC" -and device.trustType -eq "AzureAD")'
+    ' -or (device.systemLabels -contains "AzureVirtualDesktop" -and device.trustType -eq "AzureAD")'
+    ' -or (device.systemLabels -contains "MicrosoftPowerAutomate" -and device.trustType -eq "AzureAD")'
+    ' -or (device.profileType -eq "SecureVM" -and device.trustType -eq "AzureAD")')
 
 # ---------- core groups ----------
 # scope "core"     -> Config/Groups/, listed in the MigrationTable, bulk-imported.
@@ -371,9 +402,26 @@ add(C, "002", "Global-MFA",
 add(C, "003", "Global-MFA-DeviceRegisterJoin",
     users=users_block(include_users=["All"]),
     apps=apps_block(user_actions=["urn:user:registerdevice"]), grant_ctl=grant(builtin=["mfa"]))
+# CA004 (2026.12.1 F) — two changes, both from Learn:
+# - Sign-in frequency every time. Learn's combined registration page names it
+#   as the tenant-level fix for the 10-minute fresh-MFA requirement when
+#   managing credentials: "enforce Sign-in frequency: Every time for the
+#   Register security info user action"
+#   (https://learn.microsoft.com/entra/identity/authentication/concept-registration-mfa-sspr-combined#combined-registration-modes).
+#   It also means a replayed session older than the evaluation cannot
+#   register a method on the strength of a stale MFA claim.
+# - Guests and external users excluded, as Microsoft's own template does,
+#   because "Temporary Access Pass does not work for guest users"
+#   (https://learn.microsoft.com/entra/identity/conditional-access/policy-all-users-security-info-registration).
+#   A guest registering MFA in this tenant at all is governed by the
+#   cross-tenant MFA trust decision (worksheet item 12); CA400 still applies.
+# The grant stays MFA, which a TAP satisfies: a phishing-resistant strength
+# here creates the documented circular dependency for a user registering a
+# first passkey. The stronger shape is the opt-in template CA004-...-OPTIN.
 add(C, "004", "Global-ProtectSecurityInfoRegistration",
-    users=users_block(include_users=["All"]),
-    apps=apps_block(user_actions=["urn:user:registersecurityinfo"]), grant_ctl=grant(builtin=["mfa"]))
+    users=users_block(include_users=["All"], exclude_guests=GUEST_ALL),
+    apps=apps_block(user_actions=["urn:user:registersecurityinfo"]), grant_ctl=grant(builtin=["mfa"]),
+    session_ctl=session(sif_everytime=True))
 add(C, "005", "Global-BlockUnknownPlatforms",
     users=users_block(include_users=["All"]), apps=apps_block(["All"]),
     platforms=platforms_block(["all"], ["android", "iOS", "windows", "macOS"]),
@@ -404,6 +452,24 @@ add(C, "103", "Tier0-ControlPlane-AllUsers",
     users=users_block(include_users=["All"]),
     apps=apps_block([AZRM, PORTALS]),
     grant_ctl=grant(operator="AND", builtin=["compliantDevice"], strength=AUTHSTR_PR))
+
+# CA705 (2026.12.1 F) — token protection pilot for the privileged population.
+# Moved from the P2 overlay to the P1 core: "Using this feature requires
+# Microsoft Entra ID P1 licenses" (Windows deployment guide, above). Targets
+# the role list AND SG-CA-Privileged, like CA100 to CA102, so PIM-eligible
+# admins carried by the group are covered. Resources are Microsoft's
+# recommended selection: Exchange Online, SharePoint Online and Microsoft
+# Teams Services (not the Office 365 group, which Learn warns against here).
+# Windows only in this release: token protection for native apps is also
+# generally available on iOS, iPadOS and macOS (concept-token-protection),
+# but an Apple variant needs MDM-managed devices with the Enterprise SSO
+# plug-in and is backlog, not shipped.
+add(C, "705", "Privileged-TokenProtection",
+    users=users_block(include_roles=ADMIN_ROLES, include_groups=[PRIV]),
+    apps=apps_block([EXO, SPO, TEAMS]),
+    platforms=platforms_block(["windows"]), client_apps=("mobileAppsAndDesktopClients",),
+    devices=devices_filter("exclude", FILTER_TOKEN_PROTECTION),
+    session_ctl=session(token_protection=True))
 
 # ===================== 200s Managed users =====================
 add(C, "200", "Users-Windows-CompliantDevice",
@@ -594,10 +660,7 @@ add(OV, "703", "Risk-RequireRemediation-MediumUserRisk-MembersOnly",
 add(AG, "704", "Agents-BlockRiskyAgentUsers",
     users=users_block(include_users=[AGENT_USERS_ALL]), apps=apps_block(["All"]),
     agent_risk="medium,high", grant_ctl=grant(builtin=["block"]), exclude_bg=False, own_excl=False)
-add(OV, "705", "Privileged-TokenProtection",
-    users=users_block(include_roles=ADMIN_ROLES), apps=apps_block([EXO, SPO]),
-    platforms=platforms_block(["windows"]), client_apps=("mobileAppsAndDesktopClients",),
-    session_ctl=session(token_protection=True))
+
 
 # ===================== Transition variants (hybrid stop-gap) =====================
 # A10. These are NOT a parallel deployment you choose between — they are the
@@ -643,6 +706,27 @@ add(TR, "301", "BYOD-Windows-RequireAppProtection-TRANSITION",
     grant_ctl=grant(builtin=["compliantApplication"]), own_excl=False)
 # (No macOS transition variant — hybrid join does not exist on macOS. CA201 has
 #  no transition pair and no SG-CA-Transition-Hybrid exclusion for that reason.)
+
+# ===================== CA004 hardened opt-in (2026.12.1 F) =====================
+# Microsoft's 9 September 2026 guidance for security info registration asks
+# for more than MFA: managed devices or named locations among it. This is the
+# opt-in shape for tenants that can meet it: OUTSIDE trusted named locations,
+# registering security info requires a COMPLIANT device. It is additive (CA004
+# stays), and it is a template because it breaks onboarding wherever the
+# first registration happens on a device that is not yet compliant and not on
+# a trusted network: the TAP-in-OOBE flow must then run on the staging network
+# (a trusted named location) or the tenant must not adopt it. Learn: "Some
+# organizations in the past might have used trusted network location or
+# device compliance as a means to secure the registration experience"
+# (policy-all-users-security-info-registration). Instantiate it like any
+# template, which gives it its own exclusion group:
+#   build/generate.py --instance 004 Hardened
+add(T, "004", "Global-ProtectSecurityInfoRegistration-OPTIN",
+    users=users_block(include_users=["All"], exclude_guests=GUEST_ALL),
+    apps=apps_block(user_actions=["urn:user:registersecurityinfo"]),
+    locations=locations_block(["All"], ["AllTrusted"]),
+    grant_ctl=grant(builtin=["compliantDevice"]),
+    session_ctl=session(sif_everytime=True), own_excl=False)
 
 # ===================== 800s Extension templates =====================
 add(T, "800", "Ext-Restricted-APPNAME",
@@ -929,7 +1013,8 @@ def write_tree():
 # Output lands in Deploy/instances/ (gitignored) so the repo tree never grows an
 # instance, and the MigrationTable there accumulates across runs so a set of
 # instances imports as one IntuneManagement batch.
-INSTANCE_PLACEHOLDER = {"500": "SYSTEMNAME", "501": "SYSTEMNAME",
+INSTANCE_PLACEHOLDER = {"004": "OPTIN",
+                        "500": "SYSTEMNAME", "501": "SYSTEMNAME",
                         "800": "APPNAME", "801": "APPNAME",
                         "802": "APPNAME", "803": "APPNAME"}
 

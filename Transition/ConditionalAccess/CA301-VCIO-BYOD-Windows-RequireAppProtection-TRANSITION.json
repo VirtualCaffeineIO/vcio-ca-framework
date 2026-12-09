@@ -45,7 +45,7 @@
         "@odata.type": "#microsoft.graph.conditionalAccessFilter",
         "mode@odata.type": "#microsoft.graph.filterMode",
         "mode": "exclude",
-        "rule": "device.isCompliant -eq True -or device.trustType -eq \"ServerAd\""
+        "rule": "device.isCompliant -eq True -or device.trustType -eq \"ServerAD\""
       }
     },
     "clientApplications": null,

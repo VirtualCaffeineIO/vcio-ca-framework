@@ -458,3 +458,90 @@ Describe '2026.12.1 section E: the drift validator expects non-framework policie
         } finally { Remove-Item $tree -Recurse -Force }
     }
 }
+
+# ==========================================================================
+Describe '2026.12.1 section F: CA705, CA004 and the transition filter' {
+
+    BeforeAll {
+        $script:Ca705 = Get-Content -Raw (Join-Path $script:Root 'Config/ConditionalAccess/CA705-VCIO-Privileged-TokenProtection.json') | ConvertFrom-Json
+        $script:Ca004 = Get-Content -Raw (Join-Path $script:Root 'Config/ConditionalAccess/CA004-VCIO-Global-ProtectSecurityInfoRegistration.json') | ConvertFrom-Json
+        $script:PrivId = (Get-Content -Raw (Join-Path $script:Root 'Config/Groups/SG-CA-Privileged.json') | ConvertFrom-Json).id
+    }
+
+    It 'CA705 is in the P1 core, not the P2 overlay' {
+        Test-Path (Join-Path $script:Root 'Config-Overlay-P2/ConditionalAccess/CA705-VCIO-Privileged-TokenProtection.json') | Should -BeFalse
+    }
+    It 'CA705 targets Exchange, SharePoint and Microsoft Teams Services' {
+        @($script:Ca705.conditions.applications.includeApplications) | Should -Contain 'cc15fd57-2c6c-4117-a88c-83b1d56b4bbe'
+        @($script:Ca705.conditions.applications.includeApplications) | Should -Contain '00000002-0000-0ff1-ce00-000000000000'
+        @($script:Ca705.conditions.applications.includeApplications) | Should -Contain '00000003-0000-0ff1-ce00-000000000000'
+        @($script:Ca705.conditions.applications.includeApplications) | Should -Not -Contain 'Office365'
+    }
+    It 'CA705 includes SG-CA-Privileged as well as the roles' {
+        @($script:Ca705.conditions.users.includeGroups) | Should -Contain $script:PrivId
+        @($script:Ca705.conditions.users.includeRoles).Count | Should -Be 45
+    }
+    It 'CA705 excludes the four documented unsupported registration types, in exclude mode' {
+        $f = $script:Ca705.conditions.devices.deviceFilter
+        $f.mode | Should -Be 'exclude'
+        foreach ($t in '"CloudPC"','"AzureVirtualDesktop"','"MicrosoftPowerAutomate"','device.profileType -eq "SecureVM"') { $f.rule | Should -Match ([regex]::Escape($t)) }
+    }
+
+    It 'C5: the token protection filter on any other policy fails both validators' {
+        $tree = New-TreeCopy
+        try {
+            $rule = $script:Ca705.conditions.devices.deviceFilter.rule
+            Edit-PolicyJson -File (Join-Path $tree 'Config/ConditionalAccess/CA204-VCIO-Users-SessionHygiene-Unmanaged.json') -Mutate {
+                param($j) $j.conditions.devices.deviceFilter.rule = $rule
+            }
+            $r = Invoke-BothValidators -Tree $tree
+            $r.PyExit | Should -Not -Be 0
+            $r.PyOut  | Should -Match 'C5 FILTER DRIFT'
+            $r.PsExit | Should -Not -Be 0
+            $r.PsOut  | Should -Match 'C5 FILTER DRIFT'
+        } finally { Remove-Item $tree -Recurse -Force }
+    }
+
+    It 'C5: a widened token protection filter fails both validators' {
+        $tree = New-TreeCopy
+        try {
+            Edit-PolicyJson -File (Join-Path $tree 'Config/ConditionalAccess/CA705-VCIO-Privileged-TokenProtection.json') -Mutate {
+                param($j) $j.conditions.devices.deviceFilter.rule = $j.conditions.devices.deviceFilter.rule + ' -or (device.trustType -eq "Workplace")'
+            }
+            $r = Invoke-BothValidators -Tree $tree
+            $r.PyOut | Should -Match 'token protection policy may carry only'
+            $r.PsOut | Should -Match 'token protection policy may carry only'
+        } finally { Remove-Item $tree -Recurse -Force }
+    }
+
+    It 'CA004 requires sign-in frequency every time and excludes guests and external users' {
+        $script:Ca004.sessionControls.signInFrequency.frequencyInterval | Should -Be 'everyTime'
+        ($script:Ca004.conditions.users.excludeGuestsOrExternalUsers.guestOrExternalUserTypes -split ',').Count | Should -Be 6
+        @($script:Ca004.grantControls.builtInControls) | Should -Be @('mfa')
+    }
+
+    It 'the hardened CA004 ships only as a template, and an instance gets its own exclusion group' {
+        $tpl = Join-Path $script:Root 'Templates/ConditionalAccess/CA004-VCIO-Global-ProtectSecurityInfoRegistration-OPTIN.json'
+        Test-Path $tpl | Should -BeTrue
+        $t = Get-Content -Raw $tpl | ConvertFrom-Json
+        @($t.grantControls.builtInControls) | Should -Be @('compliantDevice')
+        @($t.conditions.locations.excludeLocations) | Should -Be @('AllTrusted')
+        $out = Join-Path ([System.IO.Path]::GetTempPath()) ("vcio-inst-" + [guid]::NewGuid().ToString('N'))
+        try {
+            & $script:Python (Join-Path $script:Root 'build/generate.py') --instance 004 PesterTest --out $out | Out-Null
+            $inst = Get-Content -Raw (Join-Path $out 'ConditionalAccess/CA004-VCIO-Global-ProtectSecurityInfoRegistration-PesterTest.json') | ConvertFrom-Json
+            $grp  = Get-Content -Raw (Join-Path $out 'Groups/SG-CA-Excl-CA004-PesterTest.json') | ConvertFrom-Json
+            @($inst.conditions.users.excludeGroups) | Should -Contain $grp.id
+        } finally { if (Test-Path $out) { Remove-Item $out -Recurse -Force } }
+    }
+
+    It 'every transition filter uses the documented ServerAD value' {
+        foreach ($f in Get-ChildItem (Join-Path $script:Root 'Transition/ConditionalAccess') -Filter '*.json') {
+            $raw = Get-Content -Raw $f.FullName
+            if ($raw -match 'trustType') {
+                $raw | Should -MatchExactly ([regex]::Escape('device.trustType -eq \"ServerAD\"'))
+                $raw | Should -Not -MatchExactly ([regex]::Escape('\"ServerAd\"'))
+            }
+        }
+    }
+}

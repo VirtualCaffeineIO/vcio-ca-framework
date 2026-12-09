@@ -31,7 +31,23 @@
     "locations": null,
     "times": null,
     "deviceStates": null,
-    "devices": null,
+    "devices": {
+      "@odata.type": "#microsoft.graph.conditionalAccessDevices",
+      "includeDeviceStates@odata.type": "#Collection(String)",
+      "includeDeviceStates": [],
+      "excludeDeviceStates@odata.type": "#Collection(String)",
+      "excludeDeviceStates": [],
+      "includeDevices@odata.type": "#Collection(String)",
+      "includeDevices": [],
+      "excludeDevices@odata.type": "#Collection(String)",
+      "excludeDevices": [],
+      "deviceFilter": {
+        "@odata.type": "#microsoft.graph.conditionalAccessFilter",
+        "mode@odata.type": "#microsoft.graph.filterMode",
+        "mode": "exclude",
+        "rule": "(device.systemLabels -contains \"CloudPC\" -and device.trustType -eq \"AzureAD\") -or (device.systemLabels -contains \"AzureVirtualDesktop\" -and device.trustType -eq \"AzureAD\") -or (device.systemLabels -contains \"MicrosoftPowerAutomate\" -and device.trustType -eq \"AzureAD\") -or (device.profileType -eq \"SecureVM\" -and device.trustType -eq \"AzureAD\")"
+      }
+    },
     "clientApplications": null,
     "agents": null,
     "applications": {
@@ -39,7 +55,8 @@
       "includeApplications@odata.type": "#Collection(String)",
       "includeApplications": [
         "00000002-0000-0ff1-ce00-000000000000",
-        "00000003-0000-0ff1-ce00-000000000000"
+        "00000003-0000-0ff1-ce00-000000000000",
+        "cc15fd57-2c6c-4117-a88c-83b1d56b4bbe"
       ],
       "excludeApplications@odata.type": "#Collection(String)",
       "excludeApplications": [],
@@ -56,7 +73,9 @@
       "excludeUsers@odata.type": "#Collection(String)",
       "excludeUsers": [],
       "includeGroups@odata.type": "#Collection(String)",
-      "includeGroups": [],
+      "includeGroups": [
+        "af830bf9-1268-5da7-89ba-c2b9221e8bfd"
+      ],
       "excludeGroups@odata.type": "#Collection(String)",
       "excludeGroups": [
         "07c1a51c-0c49-5590-af9c-8936fab2176b",

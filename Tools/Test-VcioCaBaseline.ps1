@@ -69,6 +69,13 @@ $guidRe = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
 # C5 — the one device-filter string any standard policy may carry.
 $filterCompliant = 'device.isCompliant -eq True'
+# C5 (2026.12.1) — the one other string, allowed ONLY on a token protection
+# policy: Microsoft's documented exclusions for unsupported registration types.
+# Kept identical to build/generate.py FILTER_TOKEN_PROTECTION.
+$filterTokenProtection = '(device.systemLabels -contains "CloudPC" -and device.trustType -eq "AzureAD")' +
+    ' -or (device.systemLabels -contains "AzureVirtualDesktop" -and device.trustType -eq "AzureAD")' +
+    ' -or (device.systemLabels -contains "MicrosoftPowerAutomate" -and device.trustType -eq "AzureAD")' +
+    ' -or (device.profileType -eq "SecureVM" -and device.trustType -eq "AzureAD")'
 
 # A10 — standard policies that must exclude SG-CA-Transition-Hybrid.
 $transitionExcluders = @('200','204','300','301')
@@ -78,15 +85,16 @@ $required = [ordered]@{
     'Config/ConditionalAccess' = @(
         '000','001','002','003','004','005','006','007',
         '100','101','102','103','200','201','202','203','204',
-        '300','301','400','401','402','403','500','501'
+        '300','301','400','401','402','403','500','501','705'
     ) | ForEach-Object { "^CA$_-VCIO-" }
-    'Config-Overlay-P2/ConditionalAccess' = @('700','701','702','703','705') |
+    'Config-Overlay-P2/ConditionalAccess' = @('700','701','702','703') |
         ForEach-Object { "^CA$_-VCIO-" }
     # 2026.12.1 section A: agent Conditional Access is licensed by Agent 365 or
     # E7, not by P1/P2, so the agent policies are their own overlay.
     'Config-Overlay-Agent365/ConditionalAccess' = @('600','601','602','704') |
         ForEach-Object { "^CA$_-VCIO-" }
     'Templates/ConditionalAccess' = @(
+        '^CA004-VCIO-Global-ProtectSecurityInfoRegistration-OPTIN$',
         '^CA500-VCIO-ServiceAccounts-IPFence-SYSTEMNAME$',
         '^CA501-VCIO-ServiceAccounts-RestrictApps-SYSTEMNAME$',
         '^CA800-VCIO-','^CA801-VCIO-','^CA802-VCIO-','^CA803-VCIO-'
@@ -208,7 +216,7 @@ foreach ($entry in $policyFiles) {
     $sharesNumber  = $isTemplateDir -or $isTransition
     # A shipped template still carries its placeholder; anything else under a
     # template number is an INSTANCE and gets the full structural treatment.
-    $isShippedTemplate = $isTemplateDir -and ($name -like '*-APPNAME' -or $name -like '*-SYSTEMNAME')
+    $isShippedTemplate = $isTemplateDir -and ($name -like '*-APPNAME' -or $name -like '*-SYSTEMNAME' -or $name -like '*-OPTIN')
     $isInstance = $isTemplateDir -and -not $isShippedTemplate
 
     if ($name -notmatch '^CA(\d{3})-VCIO-') {
@@ -315,7 +323,13 @@ foreach ($entry in $policyFiles) {
     # C5 — one filter string, one meaning. Ownership is not a security state.
     # Transition/ is the only place another filter may appear.
     $rule = $cond.devices.deviceFilter.rule
-    if ($rule -and -not $isTransition -and $rule -ne $filterCompliant) {
+    $isTokenProtection = [bool]($s -and $s.secureSignInSession -and $s.secureSignInSession.isEnabled)
+    if ($rule -and $isTokenProtection) {
+        if ($rule -cne $filterTokenProtection -or $cond.devices.deviceFilter.mode -ne 'exclude') {
+            $findings.Add("$rel : C5 FILTER DRIFT — a token protection policy may carry only the documented exclusion filter in exclude mode, '$filterTokenProtection'; found '$($cond.devices.deviceFilter.mode)' '$rule'")
+        }
+    }
+    elseif ($rule -and -not $isTransition -and $rule -ne $filterCompliant) {
         $findings.Add("$rel : C5 FILTER DRIFT — device filter is '$rule'; every standard policy must use exactly '$filterCompliant'")
     }
 

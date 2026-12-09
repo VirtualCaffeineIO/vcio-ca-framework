@@ -34,6 +34,15 @@ BUILTIN_STRENGTHS = {"00000000-0000-0000-0000-000000000002",
 
 # C5 — the one device-filter string any standard policy may carry.
 FILTER_COMPLIANT = 'device.isCompliant -eq True'
+# C5 (2026.12.1) — the one other string, allowed ONLY on a policy whose session
+# control is token protection: Microsoft's documented exclusions for device
+# registration types token protection does not support. Kept identical to
+# build/generate.py FILTER_TOKEN_PROTECTION.
+FILTER_TOKEN_PROTECTION = (
+    '(device.systemLabels -contains "CloudPC" -and device.trustType -eq "AzureAD")'
+    ' -or (device.systemLabels -contains "AzureVirtualDesktop" -and device.trustType -eq "AzureAD")'
+    ' -or (device.systemLabels -contains "MicrosoftPowerAutomate" -and device.trustType -eq "AzureAD")'
+    ' -or (device.profileType -eq "SecureVM" -and device.trustType -eq "AzureAD")')
 
 # Required policy identities, by folder, as displayName patterns. Presence is
 # checked; the count is not.
@@ -47,14 +56,15 @@ REQUIRED = {
         "200", "201", "202", "203", "204",
         "300", "301",
         "400", "401", "402", "403",
-        "500", "501"),
+        "500", "501", "705"),
     "Config-Overlay-P2/ConditionalAccess": _each(
-        "700", "701", "702", "703", "705"),
+        "700", "701", "702", "703"),
     # 2026.12.1 section A: agent Conditional Access is licensed by Agent 365
     # or E7, not by P1/P2, so the agent policies are their own overlay.
     "Config-Overlay-Agent365/ConditionalAccess": _each(
         "600", "601", "602", "704"),
     "Templates/ConditionalAccess": [
+        r"^CA004-VCIO-Global-ProtectSecurityInfoRegistration-OPTIN$",
         r"^CA500-VCIO-ServiceAccounts-IPFence-SYSTEMNAME$",
         r"^CA501-VCIO-ServiceAccounts-RestrictApps-SYSTEMNAME$",
     ] + _each("800", "801", "802", "803"),
@@ -159,7 +169,8 @@ for f in sorted(policy_files):
     # A shipped template still carries its placeholder; anything else under a
     # template number is an INSTANCE and gets the full structural treatment.
     is_shipped_template = is_template_dir and (name.endswith("-APPNAME")
-                                               or name.endswith("-SYSTEMNAME"))
+                                               or name.endswith("-SYSTEMNAME")
+                                               or name.endswith("-OPTIN"))
     is_instance = is_template_dir and not is_shipped_template
 
     # filename <-> displayName
@@ -271,7 +282,13 @@ for f in sorted(policy_files):
     devs = cond.get("devices") or {}
     dfilter = devs.get("deviceFilter") or {}
     rule = dfilter.get("rule")
-    if rule and not is_transition and rule != FILTER_COMPLIANT:
+    is_token_protection = bool(((s or {}).get("secureSignInSession") or {}).get("isEnabled"))
+    if rule and is_token_protection:
+        if rule != FILTER_TOKEN_PROTECTION or dfilter.get("mode") != "exclude":
+            fail(f, f"C5 FILTER DRIFT: a token protection policy may carry only "
+                    f"the documented exclusion filter in exclude mode, "
+                    f"{FILTER_TOKEN_PROTECTION!r}; found {dfilter.get('mode')!r} {rule!r}")
+    elif rule and not is_transition and rule != FILTER_COMPLIANT:
         fail(f, f"C5 FILTER DRIFT: device filter is {rule!r}; every standard "
                 f"policy must use exactly {FILTER_COMPLIANT!r}")
 
