@@ -69,7 +69,7 @@ $guidRe = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
 # C5 — the one device-filter string any standard policy may carry.
 $filterCompliant = 'device.isCompliant -eq True'
-# C5 (2026.12.1) — the one other string, allowed ONLY on a token protection
+# C5 (2026.12.1): the one other string, allowed ONLY on a token protection
 # policy: Microsoft's documented exclusions for unsupported registration types.
 # Kept identical to build/generate.py FILTER_TOKEN_PROTECTION.
 $filterTokenProtection = '(device.systemLabels -contains "CloudPC" -and device.trustType -eq "AzureAD")' +
@@ -223,9 +223,9 @@ foreach ($entry in $policyFiles) {
         if ($name -in $mappedForeign) {
             $foreign.Add("$name : mapped in manifest preexistingPolicies")
         } elseif ($p.state -in @('enabledForReportingButNotEnforced','disabled')) {
-            $warnings.Add("$rel : non-framework policy '$name' is $($p.state) — expected for Microsoft-managed and agent-proposed policies; decide it at the monthly report-only review (Docs/managed-policies.md)")
+            $warnings.Add("$rel : non-framework policy '$name' is $($p.state): expected for Microsoft-managed and agent-proposed policies; decide it at the monthly report-only review (Docs/managed-policies.md)")
         } else {
-            $findings.Add("$rel : non-framework policy '$name' is ENFORCED ('$($p.state)') and not mapped in manifest preexistingPolicies — map it to its framework equivalent or turn it off (Docs/managed-policies.md)")
+            $findings.Add("$rel : non-framework policy '$name' is ENFORCED ('$($p.state)') and not mapped in manifest preexistingPolicies: map it to its framework equivalent or turn it off (Docs/managed-policies.md)")
         }
         continue
     }
@@ -294,30 +294,30 @@ foreach ($entry in $policyFiles) {
         }
     }
 
-    # C9 — Graph's own rules for riskRemediation and passwordChange, read
+    # C9: Graph's own rules for riskRemediation and passwordChange, read
     # 2026-12-08: https://learn.microsoft.com/graph/api/resources/conditionalaccessgrantcontrols?view=graph-rest-1.0
     # Remediation is "not supported for external and guest users"
     # (id-protection/concept-identity-protection-policies), so they must be out.
     $ctl = @(if ($g) { @($g.builtInControls) } else { @() })
     if ('riskRemediation' -in $ctl) {
-        if ('passwordChange' -in $ctl) { $findings.Add("$rel : C9 — riskRemediation and passwordChange must be used separately") }
+        if ('passwordChange' -in $ctl) { $findings.Add("$rel : C9: riskRemediation and passwordChange must be used separately") }
         if ($g.operator -ne 'AND' -or -not $g.authenticationStrength) {
-            $findings.Add("$rel : C9 — riskRemediation must be accompanied by authenticationStrength with operator AND")
+            $findings.Add("$rel : C9: riskRemediation must be accompanied by authenticationStrength with operator AND")
         }
         if (-not @($cond.userRiskLevels | Where-Object { $_ }).Count) {
-            $findings.Add("$rel : C9 — riskRemediation must be used in a policy containing userRiskLevels")
+            $findings.Add("$rel : C9: riskRemediation must be used in a policy containing userRiskLevels")
         }
         if (-not ($incApps.Count -eq 1 -and $incApps[0] -eq 'All') -or @($apps.excludeApplications | Where-Object { $_ }).Count) {
-            $findings.Add("$rel : C9 — riskRemediation must target All resources with no exclusions")
+            $findings.Add("$rel : C9: riskRemediation must target All resources with no exclusions")
         }
         $exTypes = $users.excludeGuestsOrExternalUsers.guestOrExternalUserTypes
         $broad = ($incUsers.Count -eq 1 -and $incUsers[0] -eq 'All') -or $users.includeGuestsOrExternalUsers
         if ($broad -and -not $exTypes) {
-            $findings.Add("$rel : C9 — riskRemediation is not supported for guests and external users; exclude them")
+            $findings.Add("$rel : C9: riskRemediation is not supported for guests and external users; exclude them")
         }
     }
     if ('passwordChange' -in $ctl -and -not ('mfa' -in $ctl -and $g.operator -eq 'AND')) {
-        $findings.Add("$rel : C9 — passwordChange must be accompanied by mfa with operator AND")
+        $findings.Add("$rel : C9: passwordChange must be accompanied by mfa with operator AND")
     }
 
     # C5 — one filter string, one meaning. Ownership is not a security state.
@@ -326,7 +326,7 @@ foreach ($entry in $policyFiles) {
     $isTokenProtection = [bool]($s -and $s.secureSignInSession -and $s.secureSignInSession.isEnabled)
     if ($rule -and $isTokenProtection) {
         if ($rule -cne $filterTokenProtection -or $cond.devices.deviceFilter.mode -ne 'exclude') {
-            $findings.Add("$rel : C5 FILTER DRIFT — a token protection policy may carry only the documented exclusion filter in exclude mode, '$filterTokenProtection'; found '$($cond.devices.deviceFilter.mode)' '$rule'")
+            $findings.Add("$rel : C5 FILTER DRIFT: a token protection policy may carry only the documented exclusion filter in exclude mode, '$filterTokenProtection'; found '$($cond.devices.deviceFilter.mode)' '$rule'")
         }
     }
     elseif ($rule -and -not $isTransition -and $rule -ne $filterCompliant) {
@@ -375,20 +375,20 @@ foreach ($entry in $policyFiles) {
         $findings.Add("$rel : break-glass group not excluded")
     }
 
-    # C7 — group include/exclude is not supported for agents (Learn,
+    # C7: group include/exclude is not supported for agents (Learn,
     # conditional-access/agent-id, "Boundaries and limitations"): a group on an
     # agent policy is a scope the service ignores. AllAgentIdUsers must stand
     # alone, because "all users" never reaches agent users.
     if ($isAgent) {
         if (@($incGroups | Where-Object { $_ }).Count -or @($excGroups | Where-Object { $_ }).Count) {
-            $findings.Add("$rel : C7 AGENT GROUPS — group include/exclude is not supported for agents; this scope would be silently ignored")
+            $findings.Add("$rel : C7 AGENT GROUPS: group include/exclude is not supported for agents; this scope would be silently ignored")
         }
         if ($targetsAgentUsers -and -not ($incUsers.Count -eq 1 -and $incUsers[0] -eq $agentUsersAll)) {
-            $findings.Add("$rel : C7 AGENT USERS — $agentUsersAll must be the only includeUsers value on an agent-user policy")
+            $findings.Add("$rel : C7 AGENT USERS: $agentUsersAll must be the only includeUsers value on an agent-user policy")
         }
-        # C8 — agent policies need Agent 365 or E7; they ship only in the overlay.
+        # C8: agent policies need Agent 365 or E7; they ship only in the overlay.
         if ($entry.Dir -ne $agentDir -and -not $isTemplateDir) {
-            $findings.Add("$rel : C8 AGENT LICENCE — agent policies belong in $agentDir (Agent 365 / E7 licensing), not in $($entry.Dir)")
+            $findings.Add("$rel : C8 AGENT LICENCE: agent policies belong in $agentDir (Agent 365 / E7 licensing), not in $($entry.Dir)")
         }
     }
 

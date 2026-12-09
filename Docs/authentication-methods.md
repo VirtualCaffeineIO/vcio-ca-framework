@@ -44,7 +44,7 @@ Helpdesk scripts should name all three. None is a JSON defect.
 
 * **Autopilot:** BitLocker and Secure Boot status are not captured until the device reboots, so a compliance policy requiring them needs a grace period for Autopilot devices, which "can be as short as 0.25 days" ([Learn: Autopilot known issues](https://learn.microsoft.com/autopilot/known-issues)). Without it, a new device fails CA200 on its first sign-in.
 * **Windows in general:** Windows now evaluates some compliance settings client-side as they change (September 2026, per the November threat review, which cites the Intune what's new page), so a user who turns off the firewall or real-time protection can lose access mid-day. A short grace period on those settings turns that into a warning first.
-* **Devices with no compliance policy** must be marked Not compliant, a Ring 3 gate check ([implementation-guide.md](implementation-guide.md#phase-b3--tenant-prerequisites-the-policies-depend-on)).
+* **Devices with no compliance policy** must be marked Not compliant, a Ring 3 gate check ([implementation-guide.md](implementation-guide.md#phase-b3-tenant-prerequisites-the-policies-depend-on)).
 
 ## The Microsoft Intune Enrollment service principal
 

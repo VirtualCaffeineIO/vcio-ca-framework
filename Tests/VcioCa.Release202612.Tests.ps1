@@ -161,7 +161,7 @@ Describe '2026.12.1 section B: CA703 requires risk remediation (rule C9)' {
             $r.PyExit | Should -Not -Be 0
             $r.PyOut  | Should -Match 'C9: riskRemediation must be accompanied'
             $r.PsExit | Should -Not -Be 0
-            $r.PsOut  | Should -Match 'C9 — riskRemediation must be accompanied'
+            $r.PsOut  | Should -Match 'C9: riskRemediation must be accompanied'
         } finally { Remove-Item $tree -Recurse -Force }
     }
 

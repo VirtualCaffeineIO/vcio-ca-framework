@@ -22,7 +22,7 @@
   "_tenantId": "Load-bearing, not documentation. Every tool connects with Connect-MgGraph -TenantId from this field and then asserts the live Graph context matches it, stopping before any read or write if it does not. A tool pointed at the wrong tenant by a stale cached context is the failure this makes impossible.",
   "tenantId": "00000000-0000-0000-0000-000000000000",
   "tenantDomain": "contoso.onmicrosoft.com",
-  "frameworkVersion": "2026.9.1",
+  "frameworkVersion": "2026.12.1",
   "importedDate": "2026-09-11",
   "_fencingMode": "Shared (one or two service accounts on the shared CA500/CA501) or Per-System (one CA500/CA501 pair per system). One mode per tenant. In Per-System the shared CA500 and CA501 must be 'disabled', not report-only — report-only still evaluates and would impose the shared location on a per-system account.",
   "fencingMode": "Shared",

@@ -41,7 +41,7 @@
     Requires Microsoft.Graph.Authentication, Microsoft.Graph.Groups,
     Microsoft.Graph.Users, Microsoft.Graph.Identity.Governance, and Az.Accounts
     + Az.ResourceGraph for the Azure RBAC half.
-    Version 2026.9.1.
+    Version 2026.12.1.
 #>
 #Requires -Version 5.1
 [CmdletBinding()]

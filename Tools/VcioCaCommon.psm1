@@ -15,7 +15,7 @@
     (build/generate.py, the prereqs script, Compare-VcioPrivilegedScope.ps1)
     and build/validate.py rule A8b fails the build if they differ; a fourth
     copy would only add a place for drift.
-    Version 2026.9.1.
+    Version 2026.12.1.
 #>
 
 Set-StrictMode -Version Latest

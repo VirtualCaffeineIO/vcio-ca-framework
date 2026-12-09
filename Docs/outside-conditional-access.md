@@ -1,6 +1,6 @@
 # Controls outside Conditional Access
 
-Conditional Access decides whether a token is issued to a user, an agent or a workload identity that a policy targets. Several of the attack paths that mattered most in 2026 never ask it. This document lists the tenant settings that close those paths, because importing the framework does not set any of them and a tenant that skips them is exposed regardless of how many of the 44 policies are On.
+Conditional Access decides whether a token is issued to a user, an agent or a workload identity that a policy targets. Several of the attack paths that mattered most in 2026 never ask it. This document lists the tenant settings that close those paths, because importing the framework does not set any of them and a tenant that skips them is exposed regardless of how many of the framework policies are On.
 
 Each item says what to set, why, and where Microsoft documents it. All were read on Microsoft Learn on 2026-12-08 unless marked.
 
@@ -20,7 +20,7 @@ Tenant-wide application management policies can block new password credentials (
 
 ## 4. CA500 and CA501 do nothing for app registrations
 
-**CA500 (IP fence) and CA501 (app restriction) target user-type service accounts. They do not see service principals.** Learn: "Calls made by service principals aren't blocked by Conditional Access policies scoped to users. Use Conditional Access for workload identities to define policies that target service principals" ([Learn: Require MFA for device registration, user exclusions](https://learn.microsoft.com/entra/identity/conditional-access/policy-all-users-device-registration#user-exclusions)). An application signing in with its own secret or certificate (client credentials flow) meets none of the 44 policies. In the 2026 MSP-channel incidents that was the dominant path: stolen application secrets authenticated through client credentials, "so user-focused Conditional Access policies don't apply" (Field Effect, as cited in the November threat review).
+**CA500 (IP fence) and CA501 (app restriction) target user-type service accounts. They do not see service principals.** Learn: "Calls made by service principals aren't blocked by Conditional Access policies scoped to users. Use Conditional Access for workload identities to define policies that target service principals" ([Learn: Require MFA for device registration, user exclusions](https://learn.microsoft.com/entra/identity/conditional-access/policy-all-users-device-registration#user-exclusions)). An application signing in with its own secret or certificate (client credentials flow) meets none of the framework policies. In the 2026 MSP-channel incidents that was the dominant path: stolen application secrets authenticated through client credentials, "so user-focused Conditional Access policies don't apply" (Field Effect, as cited in the November threat review).
 
 The controls for application identities are:
 
@@ -34,4 +34,4 @@ Vendor multitenant applications are beyond any Conditional Access policy in the 
 
 ## 5. Device settings
 
-Who may join devices, the per-user device quota, and the "Require MFA to register or join devices" setting are prerequisites with gate checks. They are documented in [implementation-guide.md, Phase B3](implementation-guide.md#phase-b3--tenant-prerequisites-the-policies-depend-on), and the response to a rogue device is in the [runbook](runbook.md#rogue-device-response).
+Who may join devices, the per-user device quota, and the "Require MFA to register or join devices" setting are prerequisites with gate checks. They are documented in [implementation-guide.md, Phase B3](implementation-guide.md#phase-b3-tenant-prerequisites-the-policies-depend-on), and the response to a rogue device is in the [runbook](runbook.md#rogue-device-response).

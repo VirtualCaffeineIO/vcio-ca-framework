@@ -133,7 +133,7 @@ Record the old-policy-to-VCIO-equivalent mapping in the manifest (`preexistingPo
 
 ---
 
-## Phase B3 — Tenant prerequisites the policies depend on
+## Phase B3: Tenant prerequisites the policies depend on
 
 Four tenant settings decide whether the shipped policies do what their names say. None of them is a Conditional Access policy, so importing the framework does not set them. The prereqs script reads each one from Graph where Graph allows, prints it at every gate, and fails the gate where it matters (the gate is named below). Where Graph publishes no read, the check is a **documented manual check** recorded in the manifest, and the gate fails until the record exists. Nothing here passes silently.
 
@@ -184,7 +184,7 @@ Notes on what you'll see: "No migration table found" at folder selection can be 
 
 | Where | Expect |
 |---|---|
-| Entra → Conditional Access | 28 core policies (+6 overlay), all `CA###-VCIO-*`, all report-only/off |
+| Entra → Conditional Access | 26 core policies (+4 P2 overlay, +4 Agent 365 overlay where licensed), all `CA###-VCIO-*`, all report-only, except CA600 and CA602, which arrive **disabled** |
 | Entra → Groups | 35 `SG-CA-*` groups, all empty |
 | Entra → Named locations | 3 `VCIO-NL-*` entries (placeholder values) |
 | Intune → App protection | 3 `VCIO-APP-*` policies, unassigned |
@@ -269,7 +269,7 @@ Gate: `-Gate Ring4` passes, which reads the APP assignment collection directly (
 **CA202's model changed in 2026.9.1.** It no longer filters managed devices out; it grants on compliant device **OR** app protection across the whole mobile population. A compliant device passes on compliance, an unmanaged device passes on APP, and an enrolled device that has fallen out of compliance is blocked unless a customer-added APP assignment reaches it. If that last case needs to keep working, that is an assignment you add deliberately and record in worksheet 13.
 
 ### Per-decision (no ring)
-`CA006` (geo — customer decision, after parameters) · `CA600–602` + `CA704` (Agent 365 overlay — only where licensed, and CA600 only after an approved-agent inventory exists; CA600 and CA602 stay disabled until their placeholder steps are done) · `CA705` (token protection — pilot with admins) · `800s` instances (as classified).
+`CA006` (geo: customer decision, after parameters) · `CA600 to CA602` + `CA704` (Agent 365 overlay: only where licensed, and CA600 only after an approved-agent inventory exists; CA600 and CA602 stay disabled until their placeholder steps are done) · `CA705` (token protection: pilot with admins) · `800s` instances (as classified).
 
 ---
 

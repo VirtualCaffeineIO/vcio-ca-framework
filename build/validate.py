@@ -34,7 +34,7 @@ BUILTIN_STRENGTHS = {"00000000-0000-0000-0000-000000000002",
 
 # C5 — the one device-filter string any standard policy may carry.
 FILTER_COMPLIANT = 'device.isCompliant -eq True'
-# C5 (2026.12.1) — the one other string, allowed ONLY on a policy whose session
+# C5 (2026.12.1): the one other string, allowed ONLY on a policy whose session
 # control is token protection: Microsoft's documented exclusions for device
 # registration types token protection does not support. Kept identical to
 # build/generate.py FILTER_TOKEN_PROTECTION.

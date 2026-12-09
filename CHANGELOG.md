@@ -2,6 +2,101 @@
 
 Date-based versioning: `YYYY.M.R` (year, month, release-in-month).
 
+## 2026.12.1-rc1, 2026-12-08 (pre-release, lab evaluation only)
+
+> **Lab evaluation only.** Built from Microsoft Learn and the Microsoft Graph reference as read on 2026-12-08. It passes CI (both validators, the instance fixture, the Pester suite), and it has **not** been imported into or tested against any tenant. **2026.7.1 remains the only tenant-validated release.** Every change below that needs a tenant test is marked **UNTESTED** and has an item in [Docs/test-plan.md](Docs/test-plan.md).
+
+Implements the 2026-12-08 work order: every Priority 1 item (1 to 13) and Priority 2 items 15, 16, 19, 21, 22 and 23 of the 8 December 2026 delta review, which builds on the 24 November 2026 threat review. Out of scope and on the backlog: Priority 2 items 14 (workload identity template), 17 (CA101 Intune exclusions), 18 (browser residual), 20 (onboarding and recovery global exclusion), 24 (CA700 against risk remediation), and all of Priority 3.
+
+### A. Agent policies move to an Agent 365 overlay (items 1, 2, 3, 12)
+
+* **CA600, CA601, CA602 and CA704 move to `Config-Overlay-Agent365/`**, imported only where Microsoft 365 E7, or Microsoft Agent 365 with Entra ID P1 (or M365 E3), is licensed. CA601 and CA704 additionally need Entra ID P2 or M365 E5 for agent risk. The README's editions table and lines 21, 22 and 26 no longer present agents as P1 core or CA704 as plain P2.
+* **Agent users are targeted with `users.includeUsers: ["AllAgentIdUsers"]`** (CA602, CA704), Microsoft's own Graph example. The 2026.9.1 `conditions.agents.includeAgentUsers` block is not in the Graph reference or in any Learn example and is removed. **UNTESTED** (test plan 5).
+* **CA600 retargeted from All agent resources to All resources**, Microsoft's allow-only-approved recipe, and **ships disabled**: the approved-agent exclusion by custom security attribute has no published Graph form. Enabled without it, CA600 blocks every agent. **UNTESTED, placeholder** (test plan 3, 4).
+* **CA602 ships disabled**: the Agent execution environments condition Learn requires ("agents running in cloud infrastructure are blocked with no path to compliance" without it) has no published Graph property. **UNTESTED, placeholder** (test plan 5).
+* CA601 and CA704 ship report-only. **UNTESTED** (test plan 3).
+* `Config-Overlay-Agent365/README.md`: the licence, exactly what Learn says CA600 and CA602 should do, that the shipped JSON is a placeholder pending a tenant export, the export steps, the agent boundary notes (Users-scoped policies never reach agent users; groups unsupported; on-behalf-of agents follow user policies; nothing under security defaults, at blueprint token acquisition, at the token exchange endpoint, or for API keys), the approved-agent inventory, and CA601 as authoritative over the Microsoft-managed high-risk-agent block.
+* Validators, both: **C7** fails a group on an agent policy and AllAgentIdUsers mixed with human scope; **C8** fails an agent policy outside the Agent 365 overlay.
+
+### B. CA703 requires risk remediation (item 5)
+
+* **CA703 is now `CA703-VCIO-Risk-RequireRemediation-MediumUserRisk-MembersOnly`**: grant `riskRemediation` (Graph v1.0 enum, confirmed) AND the built-in Multifactor authentication strength, sign-in frequency every time, at medium user risk. Guests and external users (all six types) are excluded, because Learn says remediation is not supported for them. Replaces MFA AND password change, which a passwordless user cannot satisfy. The Graph value was confirmed, so the section A fallback was not needed and CA703 ships report-only. **UNTESTED** (test plan 7, 8).
+* Validators, both: **C9** encodes Graph's stated constraints for `riskRemediation` and `passwordChange`.
+* Upgrade: the new display name means the import creates a second policy; delete the old one ([Docs/upgrade.md](Docs/upgrade.md)).
+
+### C. The privileged role list (item 4)
+
+* **The Tier 0 criterion is written** in `build/generate.py` and the README: T1 Microsoft's PRIVILEGED label (adopted whole, readers included), T2 can change, bypass or roll back a framework control, T3 administers a workload or endpoint estate the framework protects or depends on. Every role records its basis.
+* **45 roles, from 23.** All 35 PRIVILEGED roles in the live permissions reference (ms.date 2026-11-03, read 2026-12-08), so the 20 labelled roles that were outside are in; the 8 unlabelled roles already in stay under T2 or T3; **Windows Update Deployment Administrator** (T3) and **Authentication Policy Administrator** (T2) are added. IDs were taken from the page source, not typed. **UNTESTED**: import with 45 role targets, and the effect on holders of the added reader roles (test plan 14).
+* **Rule A8b** (release validator, CI): the prereqs script's copy, `Compare-VcioPrivilegedScope.ps1`'s copy, and the `includeRoles` of CA100, CA101, CA102 and CA705 must equal `ADMIN_ROLE_TABLE`. This is the September decision that was never executed.
+
+### D. Prerequisites and the prereqs script (items 7, 8, 9, 10)
+
+* New checks in `Invoke-VcioCaPrereqs.ps1`, logic in `VcioCaCommon.psm1`:
+  * `DeviceJoinScope` (gates Ring 1 on): Entra join restricted to a group or nobody, or a recorded decision. **UNTESTED** (test plan 16).
+  * `DeviceQuota` (Ring 1 on): per-user device quota at or below 10 (manifest-overridable). **UNTESTED** (test plan 16).
+  * `Ca003DeviceSetting` (Ring 2 on): "Require MFA to register or join devices" = No. **UNTESTED** (test plan 16).
+  * `IntuneNoPolicyNotCompliant` (Ring 3 on): `secureByDefault` true; a refused read accepts a dated manual attestation. **UNTESTED** (test plan 17).
+  * `BaselineScopeEnforcement` (Ring 3 on): Graph publishes no read of the setting, so it is a documented manual check in the manifest; Microsoft's Graph query lists every All resources policy with an exclusion and each excluded app needs a written justification. **UNTESTED** (test plan 18).
+* Every unreadable setting is a FAIL with a reason. The StrictMode sweep and the fail-safe verdict assertions cover all five; 39 new Pester cases. New Graph scope: `Policy.Read.DeviceConfiguration`.
+* Example manifest: `baselineScopes` (with a justification for every exclusion the framework ships), `deviceSettings`, `manualChecks`.
+* Runbook: **rogue device response** (delete the device, revoke sessions, reset credentials, audit MFA methods), with Huntress's 3 December 2026 finding that a password reset alone does not remove the access. Implementation guide Phase B3 documents each prerequisite.
+
+### E. Documentation (items 6, 11, 13, 21, 22, 23)
+
+* **Report-only enforces nothing**, and compliant-device policies in report-only can prompt macOS, iOS and Android users for a certificate: README and runbook. Enforcement order with CA001 first.
+* `Docs/managed-policies.md`: expect Microsoft-managed policies, exclude break-glass in each, the authoritative framework policy for each duplicate pair, and the caveat that report-only CA700 and CA703 do not prevent the managed remediation policy. Which authority wins when Microsoft's agents propose policy: the framework.
+* **Drift validator** now WARNs on report-only or Off non-framework policies (Microsoft-managed and agent-proposed policies arrive that way), INFOs mapped ones, and fails only an enforced unmapped one. **UNTESTED** against a real export (test plan 19).
+* `Docs/outside-conditional-access.md`: Users can create agent blueprints No; consent restriction, admin consent workflow, Users can register applications No; application management policies; CA500 and CA501 do nothing for app registrations.
+* `Docs/authentication-methods.md`: SMS and voice dates as revised on 3 December 2026 (1 February 2027; 1 July 2027 for Global Administrators and external users; internal guests in February), internal guests, break-glass under mandatory MFA, the three CA301 blocked populations, compliance grace periods, the Intune Enrollment service principal.
+* README line 82 aligned with `Docs/partner-access.md`: whether CA400, CA402 and CA103 reach a GDAP technician is decided by the Ring 2 and Ring 3 tests, not stated as fact. **UNTESTED** (test plan 6).
+
+### F. CA705, CA004, transition filters (items 15, 16, 19)
+
+* **CA705 moves to the P1 core** (Learn: token protection requires Entra ID P1), adds **Microsoft Teams Services** and **`SG-CA-Privileged`**, and excludes the four tenant-independent unsupported registration types by device filter. "Windows-only today" is corrected: token protection for native apps is GA on iOS, iPadOS and macOS too; the framework's Apple variant is backlog. **UNTESTED** (test plan 13).
+* Validator rule **C5 changed deliberately**: the token protection exclusion filter is allowed on a token protection policy only, exactly that string, exclude mode.
+* **CA004**: sign-in frequency every time; guests and external users excluded (Microsoft's template; a TAP does not work for guests). **UNTESTED** (test plan 9, 10, 11).
+* **CA004-OPTIN**, the hardened opt-in template: outside trusted named locations, a compliant device to register security info. `--instance 004 <Name>`. The CI instance fixture builds and validates it. **UNTESTED** (test plan 12).
+* **`ServerAd` → `ServerAD`** in `generate.py`, the README and the three Transition filters. **UNTESTED**: case sensitivity is a tenant question (test plan 15).
+
+### G. Release
+
+* `Docs/test-plan.md`: the first lab session in order (November question 9, then questions 4 to 6, the CA602 export, the GDAP Ring 3 cases), then every other untested item.
+* `Docs/upgrade.md`: 2026.9.1 → 2026.12.1, not lab-validated.
+* Version strings 2026.12.1. The README banner names 2026.12.1-rc1 and states 2026.7.1 is the only tenant-validated release.
+
+### Known open questions
+
+From the delta review's section (f), still unverified on 2026-12-08:
+
+* Whether CA100 to CA103 and CA705 evaluate for a GDAP technician, and whether device or strength claims are satisfiable over GDAP.
+* Baseline scope enforcement: the March versus 15 June 2026 start-date conflict on Learn, and completion of the rollout.
+* Commercial rollout of the managed "Require remediation for high-risk users" policy (MC1476122 noted education tenants only as of 21 September 2026).
+* The GA date of Require risk remediation (no preview label on the concept page; a sibling page still links a "-preview" anchor).
+* Windows Hello and Platform SSO as standalone factors against authentication strength (the Message center item and the strengths page disagree; rollout ends late December 2026).
+* Telephony provider status (Learn: private preview, two providers).
+* Token protection on Apple platforms: GA in the platform table, "Apple (Preview)" in the device heading of the same page.
+* Preview status of "All agent identities" and of agent risk across sibling pages.
+* Workload Identities Premium licence quantity, and whether it is inside E7 or Agent 365.
+* `ServerAd` case sensitivity; `windowsPhone` in the Graph platform enum; Authenticator delegated registration against a compliant device policy; approved client app retirement; the Intune Enrollment guidance conflict.
+* SCuBA, CIS v7.0.0 and BOD 25-01 items; insurer and regulatory claims; CVE numbers, Stryker details, incident IDs and CISA AA26-237A in the November register.
+* Role-targeted policies and PIM-eligible admins before activation (the framework covers them through `SG-CA-Privileged`).
+* The Graph names for the agent execution environments condition and the custom-security-attribute exclusion of approved agents (now the reason CA600 and CA602 ship disabled).
+* Whether CA003's MFA requirement stops a registration that redeems a device code token (test plan 1).
+* Whether the attacker-added device remediation runs when a Block policy applies at the same risk level.
+* How CA004 treats the forced passkey registration prompt after 1 February 2027 (test plan 11).
+* How "all agent identities" treats Agent IDs created for discovered local agents, and what Conditional Access for assistive agents (preview) changes in targeting.
+* Message Center items published 24 November to 3 December 2026 (coverage incomplete).
+
+New with this release:
+
+* Whether IntuneManagement updates a same-named policy in place on upgrade (CA705's folder move) or duplicates it (F2, never run).
+* Whether 45 role targets per policy import and evaluate without a limit being hit.
+* Whether `GET /v1.0/deviceManagement?$select=settings` is readable with the script's existing Intune scopes.
+* Learn's token protection page writes `systemLabels -eq`; the filter reference lists only Contains/NotContains for that collection. The framework uses `-contains`.
+
+The November review's twenty tenant questions, by status: questions 1 to 3, 4 to 6, 7, 8, 9, 12, 16 and 17 have items in the test plan for this release; questions 10, 11, 13, 14, 15, 18, 19 and 20 are carried in the test plan's last section, unchanged by this release.
+
 ## 2026.9.1-rc1 (pre-release, untested against a tenant)
 
 > **Work in progress.** This is 2026.9.1 pre-release code. The policy redesign and tooling are complete and pass CI, but the live-tenant tests (device matrix, upgrade from 2026.7.1, agent policy enforcement, transition exit) have **NOT** been run. For lab evaluation only. Neither fresh customer deployments nor upgrades have been validated against a live tenant. The previous release is tag `2026.7.1`. Track lab status in [PR #1](https://github.com/VirtualCaffeineIO/vcio-ca-framework/pull/1).

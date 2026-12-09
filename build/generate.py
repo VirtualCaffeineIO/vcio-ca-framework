@@ -7,7 +7,7 @@ import json, uuid, os, re, sys
 
 NS = uuid.UUID("6f1c8f6e-2b1a-4c1e-9e7b-vcio0000ca00".replace("vcio0000ca00", "0a1b2c3d4e5f"))
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-VERSION = "2026.9.1"
+VERSION = "2026.12.1"
 STAMP = "2026-07-09T00:00:00.0000000Z"
 
 def gid(name: str) -> str:
@@ -151,7 +151,7 @@ FILTER_TRANSITION = 'device.isCompliant -eq True -or device.trustType -eq "Serve
 # comparison is case-sensitive is not documented; the value now matches Learn
 # exactly. https://learn.microsoft.com/entra/identity/conditional-access/concept-condition-filters-for-devices#supported-operators-and-device-properties-for-filters
 
-# 2026.12.1 F — the one other device filter the framework ships, and only on
+# 2026.12.1 F: the one other device filter the framework ships, and only on
 # the token protection policy (validator rule C5 allows it nowhere else).
 # Exclude mode: the device registration types Learn lists as unsupported for
 # token protection, which are otherwise blocked with status 1003:
@@ -402,7 +402,7 @@ add(C, "002", "Global-MFA",
 add(C, "003", "Global-MFA-DeviceRegisterJoin",
     users=users_block(include_users=["All"]),
     apps=apps_block(user_actions=["urn:user:registerdevice"]), grant_ctl=grant(builtin=["mfa"]))
-# CA004 (2026.12.1 F) — two changes, both from Learn:
+# CA004 (2026.12.1 F): two changes, both from Learn:
 # - Sign-in frequency every time. Learn's combined registration page names it
 #   as the tenant-level fix for the 10-minute fresh-MFA requirement when
 #   managing credentials: "enforce Sign-in frequency: Every time for the
@@ -453,7 +453,7 @@ add(C, "103", "Tier0-ControlPlane-AllUsers",
     apps=apps_block([AZRM, PORTALS]),
     grant_ctl=grant(operator="AND", builtin=["compliantDevice"], strength=AUTHSTR_PR))
 
-# CA705 (2026.12.1 F) — token protection pilot for the privileged population.
+# CA705 (2026.12.1 F): token protection pilot for the privileged population.
 # Moved from the P2 overlay to the P1 core: "Using this feature requires
 # Microsoft Entra ID P1 licenses" (Windows deployment guide, above). Targets
 # the role list AND SG-CA-Privileged, like CA100 to CA102, so PIM-eligible
@@ -587,7 +587,7 @@ AGENT_IDENTITIES_ALL = {
     "agentIdServicePrincipalFilter": None}
 AGENT_USERS_ALL = "AllAgentIdUsers"
 
-# CA600 — Microsoft's allow-only-approved recipe: all agent identities, All
+# CA600: Microsoft's allow-only-approved recipe: all agent identities, All
 # resources, block, approved agents excluded. 2026.9.1 targeted
 # AllAgentIdResources, which Learn defines as "any agent-specific resource"
 # and which does not cover an agent asking for a Graph or SharePoint token.
@@ -599,13 +599,13 @@ add(AG, "600", "Agents-DefaultDeny",
     client_applications=dict(AGENT_IDENTITIES_ALL),
     grant_ctl=grant(builtin=["block"]), state="disabled",
     exclude_bg=False, own_excl=False)
-# A7 — agentIdRiskLevels is a condition, not a scope. Microsoft's "Block
+# A7: agentIdRiskLevels is a condition, not a scope. Microsoft's "Block
 # high-risk agent identities" recipe. Needs P2/E5 on top of Agent 365.
 add(AG, "601", "Agents-BlockHighRisk",
     users=users_block(include_users=["None"]), apps=apps_block(["All"]),
     client_applications=dict(AGENT_IDENTITIES_ALL),
     agent_risk="high", grant_ctl=grant(builtin=["block"]), exclude_bg=False, own_excl=False)
-# CA602 — compliant device for agent users. Without the "Agent execution
+# CA602: compliant device for agent users. Without the "Agent execution
 # environments: agent user sessions initiated from endpoints" condition,
 # Learn says cloud agents "are blocked with no path to compliance". That
 # condition has no documented Graph property, so this ships DISABLED.
@@ -631,7 +631,7 @@ add(OV, "702", "Risk-MFA-MediumSignInRisk",
     users=users_block(include_users=["All"], exclude_groups=[SA]), apps=apps_block(["All"]),
     signin_risk=["medium"], grant_ctl=grant(builtin=["mfa"]),
     session_ctl=session(sif_everytime=True))
-# CA703 (2026.12.1 section B) — Require risk remediation replaces mfa AND
+# CA703 (2026.12.1 section B): Require risk remediation replaces mfa AND
 # passwordChange. Learn: remediation handles password users with a secure
 # password change and passwordless users by revoking sessions (and disables
 # an attacker-added device); it "overrides Require password change"; and it
@@ -655,7 +655,7 @@ add(OV, "703", "Risk-RequireRemediation-MediumUserRisk-MembersOnly",
     user_risk=["medium"],
     grant_ctl=grant(operator="AND", builtin=["riskRemediation"], strength=AUTHSTR_MFA),
     session_ctl=session(sif_everytime=True))
-# CA704 — Microsoft's "Block risky agent user accounts" recipe (medium and
+# CA704: Microsoft's "Block risky agent user accounts" recipe (medium and
 # high agent risk). Agent 365 overlay, plus P2/E5 for agent risk.
 add(AG, "704", "Agents-BlockRiskyAgentUsers",
     users=users_block(include_users=[AGENT_USERS_ALL]), apps=apps_block(["All"]),

@@ -28,7 +28,7 @@
     Microsoft.Graph.Reports, Microsoft.Graph.Devices.CorporateManagement.
     Ring4 additionally needs Microsoft.Online.SharePoint.PowerShell and
     ExchangeOnlineManagement.
-    Version 2026.12.1 — validate in a lab tenant before customer use.
+    Version 2026.12.1: validate in a lab tenant before customer use.
 .EXAMPLE
     .\Invoke-VcioCaPrereqs.ps1 -Gate PreImport -Fix
 .EXAMPLE

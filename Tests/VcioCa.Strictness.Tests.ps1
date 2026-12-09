@@ -225,7 +225,7 @@ Describe 'StrictMode sweep — case (a) yields the FAIL-SAFE verdict' {
 
     It '7 the 2026.12.1 prerequisite checks: an empty object is FAIL, with a reason, in every one' {
         # Each of these reads a tenant setting the gates depend on. Unreadable
-        # or absent must push the gate to FAIL — a missing property read as
+        # or absent must push the gate to FAIL: a missing property read as
         # "the setting is fine" is exactly the silent pass the work order bans.
         foreach ($r in @(
             (Test-VcioBaselineScopeAttestation -Attestation ([pscustomobject]@{}) -AffectedPolicies @()),
