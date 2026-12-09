@@ -1,7 +1,7 @@
 {
   "id": "5da229f8-bb72-5c31-86c2-f0a731733020",
   "displayName": "SG-CA-Excl-CA703",
-  "description": "Exclusion group for CA703-VCIO-Risk-PasswordChange-MediumUserRisk. Ships empty. Named owner, quarterly access review, alert on membership change required.",
+  "description": "Exclusion group for CA703-VCIO-Risk-RequireRemediation-MediumUserRisk-MembersOnly. Ships empty. Named owner, quarterly access review, alert on membership change required.",
   "createdDateTime": "2026-07-09T00:00:00.0000000Z",
   "renewedDateTime": "2026-07-09T00:00:00.0000000Z",
   "deletedDateTime": null,

@@ -245,6 +245,27 @@ for f in sorted(policy_files):
                         "over a population already inside CA002's MFA scope — MFA "
                         "alone satisfies it, so the policy enforces nothing new")
 
+    # --- C9: risk remediation and password change. Graph's own rules for the
+    # two controls, read 2026-12-08:
+    # https://learn.microsoft.com/graph/api/resources/conditionalaccessgrantcontrols?view=graph-rest-1.0
+    # and Learn's statement that remediation is "not supported for external
+    # and guest users" (id-protection/concept-identity-protection-policies).
+    ctl = set((g or {}).get("builtInControls") or [])
+    if "riskRemediation" in ctl:
+        if "passwordChange" in ctl:
+            fail(f, "C9: riskRemediation and passwordChange must be used separately")
+        if g.get("operator") != "AND" or not g.get("authenticationStrength"):
+            fail(f, "C9: riskRemediation must be accompanied by authenticationStrength with operator AND")
+        if not cond.get("userRiskLevels"):
+            fail(f, "C9: riskRemediation must be used in a policy containing userRiskLevels")
+        if apps.get("includeApplications") != ["All"] or apps.get("excludeApplications"):
+            fail(f, "C9: riskRemediation must target All resources with no exclusions")
+        exg = users.get("excludeGuestsOrExternalUsers") or {}
+        if (inc_users == ["All"] or users.get("includeGuestsOrExternalUsers")) and not exg.get("guestOrExternalUserTypes"):
+            fail(f, "C9: riskRemediation is not supported for guests and external users; exclude them")
+    if "passwordChange" in ctl and not ({"mfa"} <= ctl and g.get("operator") == "AND"):
+        fail(f, "C9: passwordChange must be accompanied by mfa with operator AND")
+
     # --- C5: device filters. One string, one meaning. Ownership is not a
     # security state. Transition/ is the only place another filter may appear.
     devs = cond.get("devices") or {}

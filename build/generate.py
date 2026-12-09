@@ -118,8 +118,13 @@ NL_EGRESS = gid("nl:VCIO-NL-TrustedEgress")
 NL_SA_SYSTEM = gid("nl:VCIO-NL-SA-SYSTEMNAME")
 
 # ---------- JSON assembly helpers ----------
+def guests_block(types):
+    return {"guestOrExternalUserTypes": types,
+            "externalTenants": {"@odata.type": "#microsoft.graph.conditionalAccessAllExternalTenants",
+                                 "membershipKind": "all"}}
+
 def users_block(include_users=None, include_groups=None, exclude_groups=None,
-                include_roles=None, exclude_roles=None, guests=None):
+                include_roles=None, exclude_roles=None, guests=None, exclude_guests=None):
     return {
         "@odata.type": "#microsoft.graph.conditionalAccessUsers",
         "includeUsers@odata.type": "#Collection(String)",
@@ -134,11 +139,8 @@ def users_block(include_users=None, include_groups=None, exclude_groups=None,
         "includeRoles": include_roles or [],
         "excludeRoles@odata.type": "#Collection(String)",
         "excludeRoles": exclude_roles or [],
-        "includeGuestsOrExternalUsers": (
-            {"guestOrExternalUserTypes": guests,
-             "externalTenants": {"@odata.type": "#microsoft.graph.conditionalAccessAllExternalTenants",
-                                  "membershipKind": "all"}} if guests else None),
-        "excludeGuestsOrExternalUsers": None,
+        "includeGuestsOrExternalUsers": guests_block(guests) if guests else None,
+        "excludeGuestsOrExternalUsers": guests_block(exclude_guests) if exclude_guests else None,
     }
 
 def apps_block(include=None, exclude=None, user_actions=None):
@@ -490,8 +492,8 @@ OV = "Config-Overlay-P2/ConditionalAccess"
 # A6 — CA700/CA701 are blocks, not interactive challenges: a service account
 # cannot be inconvenienced by one, and a compromised service account is exactly
 # what high risk is for. The SA exclusion here was protecting the attacker.
-# CA702/CA703 keep it because they demand MFA and a password change, which a
-# non-interactive account cannot perform.
+# CA702/CA703 keep it because they demand interactive MFA or an interactive
+# risk remediation, which a non-interactive account cannot perform.
 add(OV, "700", "Risk-BlockHighUserRisk",
     users=users_block(include_users=["All"]), apps=apps_block(["All"]),
     user_risk=["high"], grant_ctl=grant(builtin=["block"]))
@@ -502,9 +504,29 @@ add(OV, "702", "Risk-MFA-MediumSignInRisk",
     users=users_block(include_users=["All"], exclude_groups=[SA]), apps=apps_block(["All"]),
     signin_risk=["medium"], grant_ctl=grant(builtin=["mfa"]),
     session_ctl=session(sif_everytime=True))
-add(OV, "703", "Risk-PasswordChange-MediumUserRisk",
-    users=users_block(include_users=["All"], exclude_groups=[SA]), apps=apps_block(["All"]),
-    user_risk=["medium"], grant_ctl=grant(operator="AND", builtin=["mfa", "passwordChange"]),
+# CA703 (2026.12.1 section B) — Require risk remediation replaces mfa AND
+# passwordChange. Learn: remediation handles password users with a secure
+# password change and passwordless users by revoking sessions (and disables
+# an attacker-added device); it "overrides Require password change"; and it
+# "is not supported for external and guest users", so guests and external
+# users are excluded and the name says so.
+#   https://learn.microsoft.com/entra/id-protection/concept-identity-protection-policies#require-risk-remediation-control
+# Graph value `riskRemediation`, and its rules ("must be accompanied by
+# authenticationStrength using an AND operator", "must be used in a policy
+# containing userRiskLevels", target all applications, no other condition
+# beyond users, applications and userRiskLevels):
+#   https://learn.microsoft.com/graph/api/resources/conditionalaccessgrantcontrols?view=graph-rest-1.0
+# The portal applies "Sign-in frequency - Every time" automatically and makes
+# it mandatory; it is written here so the JSON matches what the portal holds.
+# Strength: the built-in Multifactor authentication strength, the same bar as
+# CA002 (Learn: "Choose the strength appropriate for your organization").
+# Service accounts stay excluded: they cannot complete an interactive
+# remediation, and CA700 blocks them at high user risk.
+add(OV, "703", "Risk-RequireRemediation-MediumUserRisk-MembersOnly",
+    users=users_block(include_users=["All"], exclude_groups=[SA], exclude_guests=GUEST_ALL),
+    apps=apps_block(["All"]),
+    user_risk=["medium"],
+    grant_ctl=grant(operator="AND", builtin=["riskRemediation"], strength=AUTHSTR_MFA),
     session_ctl=session(sif_everytime=True))
 # CA704 — Microsoft's "Block risky agent user accounts" recipe (medium and
 # high agent risk). Agent 365 overlay, plus P2/E5 for agent risk.

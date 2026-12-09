@@ -18,6 +18,7 @@
       - C5  Device filters: every standard policy uses exactly one filter string
       - C7  Agent policies carry no groups; AllAgentIdUsers stands alone
       - C8  Agent policies ship only in Config-Overlay-Agent365/
+      - C9  riskRemediation / passwordChange obey Graph's stated constraints
       - A10 Transition pairing: the standard four exclude the group, the
             variants include it
       - A9  Template instances own their exclusion group
@@ -257,6 +258,32 @@ foreach ($entry in $policyFiles) {
                 $findings.Add("$rel : C4 REDUNDANT — grant [compliantDevice, mfa] with operator OR over a population already inside CA002's MFA scope; MFA alone satisfies it, so the policy enforces nothing new")
             }
         }
+    }
+
+    # C9 — Graph's own rules for riskRemediation and passwordChange, read
+    # 2026-12-08: https://learn.microsoft.com/graph/api/resources/conditionalaccessgrantcontrols?view=graph-rest-1.0
+    # Remediation is "not supported for external and guest users"
+    # (id-protection/concept-identity-protection-policies), so they must be out.
+    $ctl = @(if ($g) { @($g.builtInControls) } else { @() })
+    if ('riskRemediation' -in $ctl) {
+        if ('passwordChange' -in $ctl) { $findings.Add("$rel : C9 — riskRemediation and passwordChange must be used separately") }
+        if ($g.operator -ne 'AND' -or -not $g.authenticationStrength) {
+            $findings.Add("$rel : C9 — riskRemediation must be accompanied by authenticationStrength with operator AND")
+        }
+        if (-not @($cond.userRiskLevels | Where-Object { $_ }).Count) {
+            $findings.Add("$rel : C9 — riskRemediation must be used in a policy containing userRiskLevels")
+        }
+        if (-not ($incApps.Count -eq 1 -and $incApps[0] -eq 'All') -or @($apps.excludeApplications | Where-Object { $_ }).Count) {
+            $findings.Add("$rel : C9 — riskRemediation must target All resources with no exclusions")
+        }
+        $exTypes = $users.excludeGuestsOrExternalUsers.guestOrExternalUserTypes
+        $broad = ($incUsers.Count -eq 1 -and $incUsers[0] -eq 'All') -or $users.includeGuestsOrExternalUsers
+        if ($broad -and -not $exTypes) {
+            $findings.Add("$rel : C9 — riskRemediation is not supported for guests and external users; exclude them")
+        }
+    }
+    if ('passwordChange' -in $ctl -and -not ('mfa' -in $ctl -and $g.operator -eq 'AND')) {
+        $findings.Add("$rel : C9 — passwordChange must be accompanied by mfa with operator AND")
     }
 
     # C5 — one filter string, one meaning. Ownership is not a security state.

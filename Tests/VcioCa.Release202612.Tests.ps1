@@ -125,3 +125,65 @@ Describe '2026.12.1 section A: agent policy rules C7 and C8' {
         $hits -join ', ' | Should -BeExactly ''
     }
 }
+
+# ==========================================================================
+Describe '2026.12.1 section B: CA703 requires risk remediation (rule C9)' {
+
+    BeforeAll {
+        $script:Ca703Path = Get-ChildItem (Join-Path $script:Root 'Config-Overlay-P2/ConditionalAccess') -Filter 'CA703-*.json' |
+            Select-Object -First 1 -ExpandProperty FullName
+    }
+
+    It 'ships riskRemediation AND an authentication strength, at medium user risk' {
+        $p = Get-Content -Raw $script:Ca703Path | ConvertFrom-Json
+        $p.displayName | Should -Be 'CA703-VCIO-Risk-RequireRemediation-MediumUserRisk-MembersOnly'
+        @($p.grantControls.builtInControls) | Should -Be @('riskRemediation')
+        $p.grantControls.operator | Should -Be 'AND'
+        $p.grantControls.authenticationStrength.id | Should -Be '00000000-0000-0000-0000-000000000002'
+        @($p.conditions.userRiskLevels) | Should -Be @('medium')
+        $p.sessionControls.signInFrequency.frequencyInterval | Should -Be 'everyTime'
+    }
+
+    It 'excludes every guest and external user type' {
+        $p = Get-Content -Raw $script:Ca703Path | ConvertFrom-Json
+        $types = $p.conditions.users.excludeGuestsOrExternalUsers.guestOrExternalUserTypes -split ','
+        foreach ($t in 'internalGuest','b2bCollaborationGuest','b2bCollaborationMember','b2bDirectConnectUser','otherExternalUser','serviceProvider') {
+            $types | Should -Contain $t
+        }
+    }
+
+    It 'C9: riskRemediation without an authentication strength fails both validators' {
+        $tree = New-TreeCopy
+        try {
+            $f = Get-ChildItem (Join-Path $tree 'Config-Overlay-P2/ConditionalAccess') -Filter 'CA703-*.json' | Select-Object -First 1
+            Edit-PolicyJson -File $f.FullName -Mutate { param($j) $j.grantControls.authenticationStrength = $null }
+            $r = Invoke-BothValidators -Tree $tree
+            $r.PyExit | Should -Not -Be 0
+            $r.PyOut  | Should -Match 'C9: riskRemediation must be accompanied'
+            $r.PsExit | Should -Not -Be 0
+            $r.PsOut  | Should -Match 'C9 — riskRemediation must be accompanied'
+        } finally { Remove-Item $tree -Recurse -Force }
+    }
+
+    It 'C9: riskRemediation with guests in scope fails both validators' {
+        $tree = New-TreeCopy
+        try {
+            $f = Get-ChildItem (Join-Path $tree 'Config-Overlay-P2/ConditionalAccess') -Filter 'CA703-*.json' | Select-Object -First 1
+            Edit-PolicyJson -File $f.FullName -Mutate { param($j) $j.conditions.users.excludeGuestsOrExternalUsers = $null }
+            $r = Invoke-BothValidators -Tree $tree
+            $r.PyOut | Should -Match 'not supported for guests'
+            $r.PsOut | Should -Match 'not supported for guests'
+        } finally { Remove-Item $tree -Recurse -Force }
+    }
+
+    It 'C9: riskRemediation combined with passwordChange fails both validators' {
+        $tree = New-TreeCopy
+        try {
+            $f = Get-ChildItem (Join-Path $tree 'Config-Overlay-P2/ConditionalAccess') -Filter 'CA703-*.json' | Select-Object -First 1
+            Edit-PolicyJson -File $f.FullName -Mutate { param($j) $j.grantControls.builtInControls = @('riskRemediation','passwordChange') }
+            $r = Invoke-BothValidators -Tree $tree
+            $r.PyOut | Should -Match 'must be used separately'
+            $r.PsOut | Should -Match 'must be used separately'
+        } finally { Remove-Item $tree -Recurse -Force }
+    }
+}

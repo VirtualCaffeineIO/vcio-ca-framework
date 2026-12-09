@@ -1,8 +1,8 @@
 {
   "@odata.type": "#microsoft.graph.conditionalAccessPolicy",
-  "id": "b2dc6e29-d632-54bc-b839-9d4d6e9a8ba7",
+  "id": "1ed09247-24c3-5870-b1fa-394e92578a48",
   "templateId": null,
-  "displayName": "CA703-VCIO-Risk-PasswordChange-MediumUserRisk",
+  "displayName": "CA703-VCIO-Risk-RequireRemediation-MediumUserRisk-MembersOnly",
   "createdDateTime": "2026-07-09T00:00:00.0000000Z",
   "modifiedDateTime": "2026-07-09T00:00:00.0000000Z",
   "state@odata.type": "#microsoft.graph.conditionalAccessPolicyState",
@@ -63,7 +63,13 @@
       "excludeRoles@odata.type": "#Collection(String)",
       "excludeRoles": [],
       "includeGuestsOrExternalUsers": null,
-      "excludeGuestsOrExternalUsers": null
+      "excludeGuestsOrExternalUsers": {
+        "guestOrExternalUserTypes": "internalGuest,b2bCollaborationGuest,b2bCollaborationMember,b2bDirectConnectUser,otherExternalUser,serviceProvider",
+        "externalTenants": {
+          "@odata.type": "#microsoft.graph.conditionalAccessAllExternalTenants",
+          "membershipKind": "all"
+        }
+      }
     }
   },
   "grantControls": {
@@ -71,14 +77,20 @@
     "operator": "AND",
     "builtInControls@odata.type": "#Collection(microsoft.graph.conditionalAccessGrantControl)",
     "builtInControls": [
-      "mfa",
-      "passwordChange"
+      "riskRemediation"
     ],
     "customAuthenticationFactors@odata.type": "#Collection(String)",
     "customAuthenticationFactors": [],
     "termsOfUse@odata.type": "#Collection(String)",
     "termsOfUse": [],
-    "authenticationStrength": null
+    "authenticationStrength": {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "displayName": "Multifactor authentication",
+      "policyType": "builtIn",
+      "createdDateTime": "2021-12-01T08:00:00Z",
+      "modifiedDateTime": "2021-12-01T08:00:00Z",
+      "requirementsSatisfied": "mfa"
+    }
   },
   "sessionControls": {
     "@odata.type": "#microsoft.graph.conditionalAccessSessionControls",

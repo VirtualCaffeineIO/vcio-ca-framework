@@ -88,7 +88,8 @@ The prereqs script runs **twice** — some checks only make sense before import,
 | Policy | Control |
 |---|---|
 | CA700/CA701 | Block high user risk / high sign-in risk — **all users**, service accounts included. A block cannot inconvenience a non-interactive account, and a compromised one is what high risk is for |
-| CA702/CA703 | Medium sign-in risk → MFA every time; medium user risk → secure password change |
+| CA702 | Medium sign-in risk → MFA every time |
+| CA703 Risk-RequireRemediation-MediumUserRisk-MembersOnly | Medium user risk → **Require risk remediation** (with the MFA authentication strength and sign-in frequency every time). Password users get a secure password change, passwordless users have their sessions revoked, and an attacker-added device is disabled. Guests and external users are excluded, because remediation is not supported for them. Replaces 2026.9.1's MFA plus password change, which a passwordless user cannot satisfy. **Untested in a tenant** |
 | CA705 | Token protection pilot for admins (Windows, EXO/SPO) |
 
 ### Agent 365 overlay (600s, CA704)
