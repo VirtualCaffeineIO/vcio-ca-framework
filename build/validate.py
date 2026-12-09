@@ -47,10 +47,13 @@ REQUIRED = {
         "200", "201", "202", "203", "204",
         "300", "301",
         "400", "401", "402", "403",
-        "500", "501",
-        "600", "601", "602"),
+        "500", "501"),
     "Config-Overlay-P2/ConditionalAccess": _each(
-        "700", "701", "702", "703", "704", "705"),
+        "700", "701", "702", "703", "705"),
+    # 2026.12.1 section A: agent Conditional Access is licensed by Agent 365
+    # or E7, not by P1/P2, so the agent policies are their own overlay.
+    "Config-Overlay-Agent365/ConditionalAccess": _each(
+        "600", "601", "602", "704"),
     "Templates/ConditionalAccess": [
         r"^CA500-VCIO-ServiceAccounts-IPFence-SYSTEMNAME$",
         r"^CA501-VCIO-ServiceAccounts-RestrictApps-SYSTEMNAME$",
@@ -130,7 +133,12 @@ if mt:
 excl_usage = {}
 group_usage = {}
 policy_dirs = ["Config/ConditionalAccess", "Config-Overlay-P2/ConditionalAccess",
+               "Config-Overlay-Agent365/ConditionalAccess",
                "Templates/ConditionalAccess", "Transition/ConditionalAccess"]
+AGENT_DIR = "Config-Overlay-Agent365/ConditionalAccess"
+# The documented "all agent users" value. Source, read 2026-12-08:
+# https://learn.microsoft.com/entra/agent-id/disable-agent-identities#policy-2-block-agents-user-account-authentication
+AGENT_USERS_ALL = "AllAgentIdUsers"
 policy_files = [f for d in policy_dirs
                 for f in glob.glob(os.path.join(ROOT, d, "*.json"))]
 seen_numbers = {}
@@ -198,6 +206,7 @@ for f in sorted(policy_files):
     # so the principals must come from an agent block that actually names some.
     # A non-null block with empty collections is still inert, and
     # agentIdRiskLevels is a CONDITION, not a scope.
+    targets_agent_users = AGENT_USERS_ALL in inc_users
     if inc_users == ["None"]:
         ca = cond.get("clientApplications") or {}
         ag = cond.get("agents") or {}
@@ -275,9 +284,28 @@ for f in sorted(policy_files):
 
     # break-glass excluded from every user-scoped, non-agent policy
     is_agent = bool(cond.get("agents") or cond.get("clientApplications")
-                    or cond.get("agentIdRiskLevels")) or inc_users == ["None"]
+                    or cond.get("agentIdRiskLevels")) or inc_users == ["None"] \
+        or targets_agent_users
     if bg_id and not is_agent and bg_id not in exc_groups:
         fail(f, "break-glass group not excluded")
+
+    # --- C7: agent policies. Group-based include/exclude is not supported for
+    # agents (https://learn.microsoft.com/entra/identity/conditional-access/agent-id
+    # "Boundaries and limitations"), so a group on an agent policy is a scope
+    # the service ignores. And "all users" never reaches agent users, so a
+    # policy mixing AllAgentIdUsers with human scope is a design error.
+    if is_agent:
+        if inc_groups or exc_groups:
+            fail(f, "C7 AGENT GROUPS: group include/exclude is not supported for "
+                    "agents; this scope would be silently ignored")
+        if targets_agent_users and inc_users != [AGENT_USERS_ALL]:
+            fail(f, f"C7 AGENT USERS: {AGENT_USERS_ALL} must be the only "
+                    f"includeUsers value on an agent-user policy")
+        # --- C8: licence boundary. Agent policies need Agent 365 or E7, so
+        # they ship only in the Agent 365 overlay, never in the P1 core.
+        if folder != AGENT_DIR and not is_template_dir:
+            fail(f, f"C8 AGENT LICENCE: agent policies belong in {AGENT_DIR} "
+                    f"(Agent 365 / E7 licensing), not in {folder}")
 
     # --- A10 pairing. The standard four exclude the transition group; the
     # transition variants include it. Get this backwards and a user is either

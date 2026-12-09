@@ -18,12 +18,13 @@ Three structural rules, all validator-enforced: every policy has exactly one ded
 
 | Edition | Folder | Requires | Contents |
 |---|---|---|---|
-| **Core** | `Config/` | Entra ID P1 (Business Premium and up) | 28 policies: foundation, privileged/Tier 0, managed users, BYOD contained path, externals, service accounts, agents |
-| **Overlay** | `Config-Overlay-P2/` | Entra ID P2 (E5, or P2 add-on) | 6 policies: risk-based blocks and challenges scoped to **all users**, agent user risk, token protection pilot |
+| **Core** | `Config/` | Entra ID P1 (Business Premium and up) | 25 policies: foundation, privileged/Tier 0, managed users, BYOD contained path, externals, service accounts |
+| **Overlay** | `Config-Overlay-P2/` | Entra ID P2 (E5, or P2 add-on) | 5 policies: risk-based blocks and challenges scoped to **all users**, token protection pilot |
+| **Agent 365 overlay** | `Config-Overlay-Agent365/` | Microsoft 365 E7, or Microsoft Agent 365 plus Entra ID P1 (or M365 E3). CA601 and CA704 also need Entra ID P2 or M365 E5 | 4 agent policies: CA600, CA601, CA602, CA704. CA600 and CA602 ship **disabled** as placeholders. Read [its README](Config-Overlay-Agent365/README.md) before importing |
 | **Transition** | `Transition/` | — | 4 hybrid-join variants of CA200/204/300/301, targeting `SG-CA-Transition-Hybrid`. A dated stop-gap with a shipped exit script, not a second edition |
 | **Templates** | `Templates/` | — | 6 templates: 4 per-app postures (Restricted / Tier 0 / Fenced / MAM-Mobile) and the CA500/CA501 per-system service-account pair. Instantiate with `build/generate.py --instance`; **never bulk-import** `Templates/` |
 
-Agent policies (600s) additionally require Microsoft Agent 365 licensing per user. Token protection (CA705) is P1-licensed but Windows-only today; it ships as a pilot.
+Agent policies are not part of either the P1 core or the P2 overlay: Conditional Access for agents needs Agent 365 or E7, and agent risk adds P2 or E5. Many small tenants hold neither, so the agent policies are an optional overlay. Token protection (CA705) is P1-licensed but Windows-only today; it ships as a pilot.
 
 ## Quick start
 
@@ -36,7 +37,7 @@ The prereqs script runs **twice** — some checks only make sense before import,
    **Everything in this framework is gated, and `-Gate` is how.** Each gate — `PreImport`, `SwitchReadiness`, `PostSwitch`, `Ring1`…`Ring4` — carries a fixed list of checks that are FAIL *at that gate*, and the script exits non-zero on any of them. Checks outside the list still run and print as INFO; WARN never gates. So `PreImport` blocks only on what can be true before the policies exist, and the break-glass and App Protection results are information you will need later rather than warnings to squint at now. Note the shell split: this script prefers PS7, while the IntuneManagement import tool runs in Windows PowerShell 5.1.
 
    **On Security Defaults?** The switch is its own two-gate procedure — `SwitchReadiness` runs while SD is still on, `PostSwitch` immediately after — and it exists to stop the tenant spending weeks with SD off and every VCIO policy still report-only. See [Switching from Security Defaults](Docs/implementation-guide.md#phase-b2--switching-from-security-defaults).
-2. **Import.** Use [IntuneManagement](https://github.com/Micke-K/IntuneManagement): Bulk → Import → select **`Config/`** as the import root, then repeat separately for `Config-Overlay-P2/` on P2 tenants. **Never import `Templates/` or the repo root** — `Templates/` holds placeholder policies *and* placeholder dependency objects (`SG-CA-SA-SYSTEMNAME`, `VCIO-NL-SA-SYSTEMNAME`), and groups and named locations are created automatically as dependencies, so importing that folder puts a placeholder group and an RFC 5737 location into the customer tenant. Instantiate templates with `build/generate.py --instance` instead. **The tool creates the groups and named locations for you** from `Config/Groups` and `Config/NamedLocations`, and `MigrationTable.json` remaps the policy references to the newly created objects — no manual group creation. Groups import before Conditional Access (the tool's dependency ordering handles this). **Everything ships report-only** — nothing enforces at import.
+2. **Import.** Use [IntuneManagement](https://github.com/Micke-K/IntuneManagement): Bulk → Import → select **`Config/`** as the import root, then repeat separately for `Config-Overlay-P2/` on P2 tenants, and for `Config-Overlay-Agent365/` only where Agent 365 or E7 is licensed. **Never import `Templates/` or the repo root** — `Templates/` holds placeholder policies *and* placeholder dependency objects (`SG-CA-SA-SYSTEMNAME`, `VCIO-NL-SA-SYSTEMNAME`), and groups and named locations are created automatically as dependencies, so importing that folder puts a placeholder group and an RFC 5737 location into the customer tenant. Instantiate templates with `build/generate.py --instance` instead. **The tool creates the groups and named locations for you** from `Config/Groups` and `Config/NamedLocations`, and `MigrationTable.json` remaps the policy references to the newly created objects — no manual group creation. Groups import before Conditional Access (the tool's dependency ordering handles this). **Everything ships report-only** — nothing enforces at import.
 3. **Populate and parameterize.** The tool creates *empty* groups — membership is yours: break-glass accounts into `SG-CA-BreakGlass`, the dynamic all-employees rule onto `SG-CA-Users`, service accounts into `SG-CA-ServiceAccounts`, plus the two new ones (`SG-CA-Privileged`, and `SG-CA-Transition-Hybrid` if there is a hybrid population). Then work through the rest of [Docs/deployment-parameters.md](Docs/deployment-parameters.md): country list, service-account IP ranges, guest app list, fencing mode. There are no functional defaults — placeholder IPs are RFC 5737 documentation ranges and match nothing real.
 4. **Fill in the deployment manifest.** Copy `Deploy/manifest.example.json` to `Deploy/<customer>/manifest.json` and complete it while the tenant object IDs are in front of you. It holds what the policy JSON cannot: the transition exit date, the fencing mode, per-account CA501 owners and deadlines, the expected Azure scope inventory, and the partner tenant IDs. Every tool takes `-Manifest`; several gate checks cannot run without it. `Deploy/*/` is gitignored.
 5. **Post-import prereqs (the Ring 1 gate).** Run `Prereqs/Invoke-VcioCaPrereqs.ps1 -Gate Ring1 -Manifest <path>`. Zero FAIL, which now includes break-glass holding *permanent* Global Administrator (not PIM-eligible), and service-account fences verified against 30 days of sign-ins rather than merely configured.
@@ -76,21 +77,27 @@ The prereqs script runs **twice** — some checks only make sense before import,
 | CA300 BYOD-BrowserSessionControls | App-enforced restrictions for unmanaged browser sessions — **inert until switched on service-side, and EXO/SPO only**: [Docs/app-enforced-restrictions.md](Docs/app-enforced-restrictions.md) |
 | CA301 BYOD-Windows-RequireAppProtection | Windows MAM (Edge) — the stronger unmanaged-Windows variant |
 
-### Core — Externals (400s), Non-interactive (500s), Agents (600s)
+### Core — Externals (400s), Non-interactive (500s)
 | Policy | Control |
 |---|---|
 | CA400–CA403 | Guest MFA (incl. service providers), default-deny apps, session hygiene, admin-portal block. **CA403 excludes service providers** — GDAP partners still fall under CA400, CA402 and CA103: [Docs/partner-access.md](Docs/partner-access.md) |
 | CA500 ServiceAccounts-IPFence | Block outside named IP ranges — **parameter required**. Enables in **Ring 1** with CA002, because the MFA exemption and the fence are two halves of one decision |
 | CA501 ServiceAccounts-RestrictApps | Default-deny apps for service accounts (add assigned apps as exclusions). No ring — owner and deadline in worksheet item 6a, after discovery |
-| CA600–CA602 | Agent default-deny, high-risk agent block, compliant device for agent users — enable only after an approved-agent inventory exists |
 
 ### Overlay — P2 (700s)
 | Policy | Control |
 |---|---|
 | CA700/CA701 | Block high user risk / high sign-in risk — **all users**, service accounts included. A block cannot inconvenience a non-interactive account, and a compromised one is what high risk is for |
 | CA702/CA703 | Medium sign-in risk → MFA every time; medium user risk → secure password change |
-| CA704 | Block medium/high-risk agent users |
 | CA705 | Token protection pilot for admins (Windows, EXO/SPO) |
+
+### Agent 365 overlay (600s, CA704)
+| Policy | Control |
+|---|---|
+| CA600 Agents-DefaultDeny | All agent identities, All resources, block. **Ships disabled**: Microsoft's recipe excludes approved agents by custom security attribute, and the Graph form of that exclusion is not published. Enabled without it, CA600 blocks every agent, Copilot Studio agents included |
+| CA601 Agents-BlockHighRisk | Block agent identities at high agent risk (P2/E5 as well as Agent 365) |
+| CA602 Agents-CompliantDevice-AgentUsers | Compliant device for agent users. **Ships disabled**: without the Agent execution environments condition, which has no published Graph property, it blocks every cloud-hosted agent user |
+| CA704 Agents-BlockRiskyAgentUsers | Block agent users at medium or high agent risk (P2/E5 as well as Agent 365) |
 
 ### Transition (hybrid stop-gap)
 `Transition/` holds variants of CA200, CA204, CA300 and CA301 whose device filter also admits hybrid-joined devices (`device.trustType -eq "ServerAd"`). They target `SG-CA-Transition-Hybrid`; the four standard policies **exclude** that group. Exactly one of each pair reaches a given user, so nobody is covered twice and nobody falls between them.
@@ -147,7 +154,7 @@ Most classic import failures are prevented by the prereqs script — run it with
 
 Two validators, one rule set. `build/validate.py` is the release validator and runs in CI against the tree. `Tools/Test-VcioCaBaseline.ps1` is the operator's drift validator and runs against a tenant export with `-Manifest`. They keep their different jobs, but every structural rule is implemented in both and CI runs both against the repo so they cannot disagree. **Neither gates on a policy count** — each checks that every required policy identity is present by displayName pattern and that the relationships hold; the count is printed for information.
 
-What fails a build: inert scopes (including an agent policy whose only "scope" is a risk level), dangling GUIDs, exclusion-group reuse, an instance that does not own its exclusion group, missing break-glass exclusions, a device filter that is not the one canonical string, a redundant compliant-device-or-MFA grant, a broken transition pairing, MigrationTable drift, encoding drift, and escaped placeholders. With a manifest, the drift validator adds the transition lifecycle and the service-account fencing mode.
+What fails a build: inert scopes (including an agent policy whose only "scope" is a risk level), a group on an agent policy (C7, groups are unsupported for agents), an agent policy outside the Agent 365 overlay (C8), dangling GUIDs, exclusion-group reuse, an instance that does not own its exclusion group, missing break-glass exclusions, a device filter that is not the one canonical string, a redundant compliant-device-or-MFA grant, a broken transition pairing, MigrationTable drift, encoding drift, and escaped placeholders. With a manifest, the drift validator adds the transition lifecycle and the service-account fencing mode.
 
 ## Lineage and credits
 

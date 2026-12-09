@@ -152,6 +152,8 @@ Notes on what you'll see: "No migration table found" at folder selection can be 
 
 **C3. Overlay import** (P2 tenants). Repeat Bulk → Import with root `C:\vcio-ca\Config-Overlay-P2`.
 
+**C3a. Agent 365 overlay import** (only tenants licensed for Agent 365 or Microsoft 365 E7). Repeat Bulk → Import with root `C:\vcio-ca\Config-Overlay-Agent365`. Read [its README](../Config-Overlay-Agent365/README.md) first: CA600 and CA602 arrive **disabled** as placeholders, and none of the four carries a group, because groups are not supported for agents.
+
 **C4. Do not import `Templates/`.** Those are per-app patterns with placeholder IDs, instantiated manually per customer app (see README, Templates section).
 
 **C5. Verify the import.** Expected tenant state:
@@ -243,7 +245,7 @@ Gate: `-Gate Ring4` passes, which reads the APP assignment collection directly (
 **CA202's model changed in 2026.9.1.** It no longer filters managed devices out; it grants on compliant device **OR** app protection across the whole mobile population. A compliant device passes on compliance, an unmanaged device passes on APP, and an enrolled device that has fallen out of compliance is blocked unless a customer-added APP assignment reaches it. If that last case needs to keep working, that is an assignment you add deliberately and record in worksheet 13.
 
 ### Per-decision (no ring)
-`CA006` (geo — customer decision, after parameters) · `CA600–602` + `CA704` (agents — only after an approved-agent inventory exists) · `CA705` (token protection — pilot with admins) · `800s` instances (as classified).
+`CA006` (geo — customer decision, after parameters) · `CA600–602` + `CA704` (Agent 365 overlay — only where licensed, and CA600 only after an approved-agent inventory exists; CA600 and CA602 stay disabled until their placeholder steps are done) · `CA705` (token protection — pilot with admins) · `800s` instances (as classified).
 
 ---
 

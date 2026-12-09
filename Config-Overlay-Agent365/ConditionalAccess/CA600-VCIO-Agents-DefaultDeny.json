@@ -6,7 +6,7 @@
   "createdDateTime": "2026-07-09T00:00:00.0000000Z",
   "modifiedDateTime": "2026-07-09T00:00:00.0000000Z",
   "state@odata.type": "#microsoft.graph.conditionalAccessPolicyState",
-  "state": "enabledForReportingButNotEnforced",
+  "state": "disabled",
   "deletedDateTime": null,
   "partialEnablementStrategy": null,
   "conditions": {
@@ -30,14 +30,16 @@
       "excludeServicePrincipals": [],
       "includeAgentIdServicePrincipals": [
         "All"
-      ]
+      ],
+      "excludeAgentIdServicePrincipals": [],
+      "agentIdServicePrincipalFilter": null
     },
     "agents": null,
     "applications": {
       "@odata.type": "#microsoft.graph.conditionalAccessApplications",
       "includeApplications@odata.type": "#Collection(String)",
       "includeApplications": [
-        "AllAgentIdResources"
+        "All"
       ],
       "excludeApplications@odata.type": "#Collection(String)",
       "excludeApplications": [],

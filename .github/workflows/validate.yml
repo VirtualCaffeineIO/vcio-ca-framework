@@ -127,6 +127,7 @@ jobs:
       - name: Policy tree count
         run: |
           count=$(find Config/ConditionalAccess Config-Overlay-P2/ConditionalAccess \
+                       Config-Overlay-Agent365/ConditionalAccess \
                        Templates/ConditionalAccess Transition/ConditionalAccess \
                        -name 'CA*.json' | wc -l)
           echo "Policy tree: $count files"

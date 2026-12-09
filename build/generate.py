@@ -421,30 +421,69 @@ add(C, "501", "ServiceAccounts-RestrictApps",
     apps=apps_block(["All"]),  # deployer adds excludeApplications per assigned app
     grant_ctl=grant(builtin=["block"]))
 
-# ===================== 600s Agents =====================
-add(C, "600", "Agents-DefaultDeny",
-    users=users_block(include_users=["None"]), apps=apps_block(["AllAgentIdResources"]),
-    client_applications={
-        "@odata.type": "#microsoft.graph.conditionalAccessClientApplications",
-        "includeServicePrincipals": [], "excludeServicePrincipals": [],
-        "includeAgentIdServicePrincipals": ["All"]},
-    grant_ctl=grant(builtin=["block"]), exclude_bg=False, own_excl=False)
-# A7 — agentIdRiskLevels is a condition, not a scope. Without an agent
-# principal scope this policy had includeUsers=['None'] and nothing else, which
-# is the inert shape the validator exists to catch (rule C3). Same scope block
-# as CA600; target resources stay All.
-add(C, "601", "Agents-BlockHighRisk",
+# ===================== Agent 365 overlay (600s + CA704) =====================
+# 2026.12.1 section A. Conditional Access for agents needs Microsoft 365 E7, or
+# Microsoft Agent 365 paired with at least Entra ID P1 (or M365 E3); agent
+# risk-based policy (CA601, CA704) additionally needs Entra ID P2 or M365 E5:
+#   https://learn.microsoft.com/entra/identity/conditional-access/policy-autonomous-agents#prerequisites
+#   https://learn.microsoft.com/entra/identity/conditional-access/policy-agent-user#prerequisites
+# None of that is inside the "P1 core, P2 overlay" basis, so the four agent
+# policies live in their own overlay folder, imported only where licensed.
+#
+# Graph shapes, and where each one comes from (read 2026-12-08):
+#   clientApplications.includeAgentIdServicePrincipals ["All"]  (all agent
+#     identities) and includeApplications ["All"]: the Graph example for
+#     "Block agent identity authentication",
+#     https://learn.microsoft.com/entra/agent-id/disable-agent-identities#policy-1-block-agent-identity-authentication
+#     The property itself: https://learn.microsoft.com/graph/api/resources/conditionalaccessclientapplications?view=graph-rest-beta
+#   users.includeUsers ["AllAgentIdUsers"] (all agent users): the Graph
+#     example for "Block agent's user account authentication",
+#     https://learn.microsoft.com/entra/agent-id/disable-agent-identities#policy-2-block-agents-user-account-authentication
+#     This replaces the 2026.9.1 `agents.includeAgentUsers` block, which is
+#     not in the Graph reference and not in any Learn example.
+#   agentIdRiskLevels: https://learn.microsoft.com/graph/api/resources/conditionalaccessconditionset?view=graph-rest-beta
+# NOT documented anywhere in Graph form, and therefore not written here:
+#   - the "Agent execution environments" condition CA602 needs, and
+#   - the custom-security-attribute exclusion of approved agents CA600 needs.
+# CA600 and CA602 ship DISABLED (not report-only) as placeholders pending a
+# portal-built tenant export; Config-Overlay-Agent365/README.md has the steps.
+# Group-based include/exclude is unsupported for agents (Learn: agent-id), so
+# none of these carries break-glass or a per-policy exclusion group; the
+# validators enforce that (rule C7).
+AG = "Config-Overlay-Agent365/ConditionalAccess"
+AGENT_IDENTITIES_ALL = {
+    "@odata.type": "#microsoft.graph.conditionalAccessClientApplications",
+    "includeServicePrincipals": [], "excludeServicePrincipals": [],
+    "includeAgentIdServicePrincipals": ["All"], "excludeAgentIdServicePrincipals": [],
+    "agentIdServicePrincipalFilter": None}
+AGENT_USERS_ALL = "AllAgentIdUsers"
+
+# CA600 — Microsoft's allow-only-approved recipe: all agent identities, All
+# resources, block, approved agents excluded. 2026.9.1 targeted
+# AllAgentIdResources, which Learn defines as "any agent-specific resource"
+# and which does not cover an agent asking for a Graph or SharePoint token.
+# Retargeted to All resources. With no approved-agent exclusion it blocks
+# every agent in the tenant, Copilot Studio agents included, so it is
+# DISABLED until the exclusion is built in the tenant and exported.
+add(AG, "600", "Agents-DefaultDeny",
     users=users_block(include_users=["None"]), apps=apps_block(["All"]),
-    client_applications={
-        "@odata.type": "#microsoft.graph.conditionalAccessClientApplications",
-        "includeServicePrincipals": [], "excludeServicePrincipals": [],
-        "includeAgentIdServicePrincipals": ["All"]},
+    client_applications=dict(AGENT_IDENTITIES_ALL),
+    grant_ctl=grant(builtin=["block"]), state="disabled",
+    exclude_bg=False, own_excl=False)
+# A7 — agentIdRiskLevels is a condition, not a scope. Microsoft's "Block
+# high-risk agent identities" recipe. Needs P2/E5 on top of Agent 365.
+add(AG, "601", "Agents-BlockHighRisk",
+    users=users_block(include_users=["None"]), apps=apps_block(["All"]),
+    client_applications=dict(AGENT_IDENTITIES_ALL),
     agent_risk="high", grant_ctl=grant(builtin=["block"]), exclude_bg=False, own_excl=False)
-add(C, "602", "Agents-CompliantDevice-AgentUsers",
-    users=users_block(include_users=["None"]), apps=apps_block(["All"]),
-    agents={"@odata.type": "#microsoft.graph.conditionalAccessAgents",
-            "includeAgentUsers": ["All"], "excludeAgentUsers": [], "agentFilter": None},
-    grant_ctl=grant(builtin=["compliantDevice"]), exclude_bg=False, own_excl=False)
+# CA602 — compliant device for agent users. Without the "Agent execution
+# environments: agent user sessions initiated from endpoints" condition,
+# Learn says cloud agents "are blocked with no path to compliance". That
+# condition has no documented Graph property, so this ships DISABLED.
+add(AG, "602", "Agents-CompliantDevice-AgentUsers",
+    users=users_block(include_users=[AGENT_USERS_ALL]), apps=apps_block(["All"]),
+    grant_ctl=grant(builtin=["compliantDevice"]), state="disabled",
+    exclude_bg=False, own_excl=False)
 
 # ===================== 700s P2 overlay =====================
 OV = "Config-Overlay-P2/ConditionalAccess"
@@ -467,10 +506,10 @@ add(OV, "703", "Risk-PasswordChange-MediumUserRisk",
     users=users_block(include_users=["All"], exclude_groups=[SA]), apps=apps_block(["All"]),
     user_risk=["medium"], grant_ctl=grant(operator="AND", builtin=["mfa", "passwordChange"]),
     session_ctl=session(sif_everytime=True))
-add(OV, "704", "Agents-BlockRiskyAgentUsers",
-    users=users_block(include_users=["None"]), apps=apps_block(["All"]),
-    agents={"@odata.type": "#microsoft.graph.conditionalAccessAgents",
-            "includeAgentUsers": ["All"], "excludeAgentUsers": [], "agentFilter": None},
+# CA704 — Microsoft's "Block risky agent user accounts" recipe (medium and
+# high agent risk). Agent 365 overlay, plus P2/E5 for agent risk.
+add(AG, "704", "Agents-BlockRiskyAgentUsers",
+    users=users_block(include_users=[AGENT_USERS_ALL]), apps=apps_block(["All"]),
     agent_risk="medium,high", grant_ctl=grant(builtin=["block"]), exclude_bg=False, own_excl=False)
 add(OV, "705", "Privileged-TokenProtection",
     users=users_block(include_roles=ADMIN_ROLES), apps=apps_block([EXO, SPO]),
@@ -784,6 +823,10 @@ def write_tree():
     # Overlay imports as a separate IntuneManagement run — it needs its own copy
     # of the migration table to remap group references.
     write("Config-Overlay-P2/MigrationTable.json", migration)
+    # The Agent 365 overlay is a third separate import run. Its policies carry
+    # no group references (groups are unsupported for agents), but the tool
+    # expects a table beside the import root, so it gets the same one.
+    write("Config-Overlay-Agent365/MigrationTable.json", migration)
 
     print(f"Generated {count} policies, {len(core)} core groups "
           f"(+{len(GROUPS) - len(core)} template-scope), "

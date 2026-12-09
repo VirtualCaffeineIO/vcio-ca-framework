@@ -16,6 +16,8 @@
       - C3  Agent scope: includeUsers=['None'] needs real agent principals
       - C4  Redundancy: [compliantDevice, mfa] OR inside CA002's scope
       - C5  Device filters: every standard policy uses exactly one filter string
+      - C7  Agent policies carry no groups; AllAgentIdUsers stands alone
+      - C8  Agent policies ship only in Config-Overlay-Agent365/
       - A10 Transition pairing: the standard four exclude the group, the
             variants include it
       - A9  Template instances own their exclusion group
@@ -70,9 +72,13 @@ $required = [ordered]@{
     'Config/ConditionalAccess' = @(
         '000','001','002','003','004','005','006','007',
         '100','101','102','103','200','201','202','203','204',
-        '300','301','400','401','402','403','500','501','600','601','602'
+        '300','301','400','401','402','403','500','501'
     ) | ForEach-Object { "^CA$_-VCIO-" }
-    'Config-Overlay-P2/ConditionalAccess' = @('700','701','702','703','704','705') |
+    'Config-Overlay-P2/ConditionalAccess' = @('700','701','702','703','705') |
+        ForEach-Object { "^CA$_-VCIO-" }
+    # 2026.12.1 section A: agent Conditional Access is licensed by Agent 365 or
+    # E7, not by P1/P2, so the agent policies are their own overlay.
+    'Config-Overlay-Agent365/ConditionalAccess' = @('600','601','602','704') |
         ForEach-Object { "^CA$_-VCIO-" }
     'Templates/ConditionalAccess' = @(
         '^CA500-VCIO-ServiceAccounts-IPFence-SYSTEMNAME$',
@@ -154,7 +160,12 @@ $present = @{}
 # C1 — Transition/ is globbed. It was missing here while the Python validator
 # already covered it, which is exactly the disagreement CI now prevents.
 $policyDirs = @('Config/ConditionalAccess','Config-Overlay-P2/ConditionalAccess',
+                'Config-Overlay-Agent365/ConditionalAccess',
                 'Templates/ConditionalAccess','Transition/ConditionalAccess')
+$agentDir = 'Config-Overlay-Agent365/ConditionalAccess'
+# The documented "all agent users" value. Source, read 2026-12-08:
+# https://learn.microsoft.com/entra/agent-id/disable-agent-identities#policy-2-block-agents-user-account-authentication
+$agentUsersAll = 'AllAgentIdUsers'
 $policyFiles = @()
 foreach ($d in $policyDirs) {
     $present[$d] = @()
@@ -291,9 +302,27 @@ foreach ($entry in $policyFiles) {
     }
 
     # break-glass excluded from every user-scoped, non-agent policy
-    $isAgent = $agentScope -or ($incUsers.Count -eq 1 -and $incUsers[0] -eq 'None')
+    $targetsAgentUsers = $agentUsersAll -in $incUsers
+    $isAgent = $agentScope -or ($incUsers.Count -eq 1 -and $incUsers[0] -eq 'None') -or $targetsAgentUsers
     if ($bgId -and -not $isAgent -and $bgId -notin $excGroups) {
         $findings.Add("$rel : break-glass group not excluded")
+    }
+
+    # C7 — group include/exclude is not supported for agents (Learn,
+    # conditional-access/agent-id, "Boundaries and limitations"): a group on an
+    # agent policy is a scope the service ignores. AllAgentIdUsers must stand
+    # alone, because "all users" never reaches agent users.
+    if ($isAgent) {
+        if (@($incGroups | Where-Object { $_ }).Count -or @($excGroups | Where-Object { $_ }).Count) {
+            $findings.Add("$rel : C7 AGENT GROUPS — group include/exclude is not supported for agents; this scope would be silently ignored")
+        }
+        if ($targetsAgentUsers -and -not ($incUsers.Count -eq 1 -and $incUsers[0] -eq $agentUsersAll)) {
+            $findings.Add("$rel : C7 AGENT USERS — $agentUsersAll must be the only includeUsers value on an agent-user policy")
+        }
+        # C8 — agent policies need Agent 365 or E7; they ship only in the overlay.
+        if ($entry.Dir -ne $agentDir -and -not $isTemplateDir) {
+            $findings.Add("$rel : C8 AGENT LICENCE — agent policies belong in $agentDir (Agent 365 / E7 licensing), not in $($entry.Dir)")
+        }
     }
 
     # A10 — the standard four exclude the transition group; the variants
