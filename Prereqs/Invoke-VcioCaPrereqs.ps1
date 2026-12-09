@@ -592,22 +592,58 @@ if ($Gate -in @('Ring2','Ring3')) {
 if ($Gate -eq 'Ring3') {
     $privGroup = Get-VcioGroup 'SG-CA-Privileged'
     $principals = @{}
-    # The same 23 built-in roles the 100s policies target (generate.py
-    # ADMIN_ROLES), plus SG-CA-Privileged for everything role targeting
-    # cannot see. Keep in step with generate.py: this is a hardcoded copy.
+    # The built-in roles the 100s policies and CA705 target (generate.py
+    # ADMIN_ROLE_TABLE, where the Tier 0 criterion and each role's basis are
+    # written), plus SG-CA-Privileged for everything role targeting cannot see.
+    # This is a hardcoded copy; build/validate.py rule A8b fails the build if
+    # it differs from generate.py. IDs read 2026-12-08 from
+    # https://learn.microsoft.com/entra/identity/role-based-access-control/permissions-reference#all-roles
     $adminRoleIds = @(
-        '62e90394-69f5-4237-9190-012177145e10','194ae4cb-b126-40b2-bd5b-6091b380977d',
-        'f28a1f50-f6e7-4571-818b-6a12f2af6b6c','29232cdf-9323-42fd-ade2-1d097af3e4de',
-        'b1be1c3e-b65d-4f19-8427-f6fa0d97feb9','729827e3-9c14-49f7-bb1b-9608f156bbb8',
-        'b0f54661-2d74-4c50-afa3-1ec803f12efe','fe930be7-5e62-47db-91af-98c3a49a38b1',
-        'c4e39bd9-1100-46d3-8c65-fb160da0071f','9b895d92-2cd3-44c7-9d02-a6ac2d5ea5c3',
-        '158c047a-c907-4556-b7ef-446551a6b5f7','966707d0-3269-4727-9be2-8c3a10f19b9d',
-        '7be44c8a-adaf-4e2a-84d6-ab2649e08a13','e8611ab8-c189-46e8-94e1-60213ab1f814',
-        'f2ef992c-3afb-46b9-b7cf-a126ee74c451','3a2c62db-5318-420d-8d74-23affee5d9d5',
-        'd2562ede-74db-457e-a7b6-544e236ebb61','db506228-d27e-4b7d-95e5-295956d6615f',
-        '6b942400-691f-4bf0-9d12-d8a254a2baf5','b6a27b2b-f905-4b2e-81b5-0d90e0ef1fdb',
-        '1707125e-0aa2-4d4d-8655-a7c786c76a25',
-        '69091246-20e8-4a56-aa4d-066075b2a7a8','11451d60-acb2-45eb-a7d6-43d0f0125c13'
+        '62e90394-69f5-4237-9190-012177145e10',  # Global Administrator
+        '194ae4cb-b126-40b2-bd5b-6091b380977d',  # Security Administrator
+        'f28a1f50-f6e7-4571-818b-6a12f2af6b6c',  # SharePoint Administrator
+        '29232cdf-9323-42fd-ade2-1d097af3e4de',  # Exchange Administrator
+        'b1be1c3e-b65d-4f19-8427-f6fa0d97feb9',  # Conditional Access Administrator
+        '729827e3-9c14-49f7-bb1b-9608f156bbb8',  # Helpdesk Administrator
+        'b0f54661-2d74-4c50-afa3-1ec803f12efe',  # Billing Administrator
+        'fe930be7-5e62-47db-91af-98c3a49a38b1',  # User Administrator
+        'c4e39bd9-1100-46d3-8c65-fb160da0071f',  # Authentication Administrator
+        '9b895d92-2cd3-44c7-9d02-a6ac2d5ea5c3',  # Application Administrator
+        '158c047a-c907-4556-b7ef-446551a6b5f7',  # Cloud Application Administrator
+        '966707d0-3269-4727-9be2-8c3a10f19b9d',  # Password Administrator
+        '7be44c8a-adaf-4e2a-84d6-ab2649e08a13',  # Privileged Authentication Administrator
+        'e8611ab8-c189-46e8-94e1-60213ab1f814',  # Privileged Role Administrator
+        'f2ef992c-3afb-46b9-b7cf-a126ee74c451',  # Global Reader
+        '3a2c62db-5318-420d-8d74-23affee5d9d5',  # Intune Administrator
+        'd2562ede-74db-457e-a7b6-544e236ebb61',  # AI Administrator
+        'db506228-d27e-4b7d-95e5-295956d6615f',  # Agent ID Administrator
+        '6b942400-691f-4bf0-9d12-d8a254a2baf5',  # Agent Registry Administrator
+        'b6a27b2b-f905-4b2e-81b5-0d90e0ef1fdb',  # Entra Backup Administrator
+        '1707125e-0aa2-4d4d-8655-a7c786c76a25',  # Microsoft 365 Backup Administrator
+        '69091246-20e8-4a56-aa4d-066075b2a7a8',  # Teams Administrator
+        '11451d60-acb2-45eb-a7d6-43d0f0125c13',  # Windows 365 Administrator
+        '1fe13547-53f6-408d-ac04-7f8eed167b38',  # AI Reader
+        'cf1c38e5-3621-4004-a7cb-879624dced7c',  # Application Developer
+        'ecb2c6bf-0ab6-418e-bd87-7986f8d63bbe',  # Attribute Provisioning Administrator
+        '422218e4-db15-4ef9-bbe0-8afb41546d79',  # Attribute Provisioning Reader
+        '25a516ed-2fa0-40ea-a2d0-12923a21473a',  # Authentication Extensibility Administrator
+        '0b00bede-4072-4d22-b441-e7df02a1ef63',  # Authentication Extensibility Password Administrator
+        'aaf43236-0c0d-4d5f-883a-6955382ac081',  # B2C IEF Keyset Administrator
+        '7698a772-787b-4ac8-901f-60d6b08affd2',  # Cloud Device Administrator
+        '9360feb5-f418-4baa-8175-e2a00bac4301',  # Directory Writers
+        '8329153b-31d0-4727-b945-745eb3bc5f31',  # Domain Name Administrator
+        '58f930cc-fcf4-4152-852c-1d7dbf502139',  # Entra SOC Identity Responder
+        'be2f45a1-457d-42af-a067-6ec1fa63bc45',  # External Identity Provider Administrator
+        '8ac3fc64-6eca-42ea-9e69-59f4c7b60eb2',  # Hybrid Identity Administrator
+        '45d8d3c5-c802-45c6-b32a-1d70b5e1e86e',  # Identity Governance Administrator
+        '59d46f88-662b-457b-bceb-5c3809e5908f',  # Lifecycle Workflows Administrator
+        '4ba39ca4-527c-499a-b93d-d9b492c50246',  # Partner Tier1 Support
+        'e00e864a-17c5-4a4b-9c06-f5b95a8d5bd8',  # Partner Tier2 Support
+        '5f2222b1-57c3-48ba-8ad5-d4759f1fde6f',  # Security Operator
+        '5d6b6bb7-de71-4623-b4af-96380a352509',  # Security Reader
+        '1981f584-96e9-4a6f-95b0-f522373f8fae',  # Tenant Governance Administrator
+        '32696413-001a-46ae-978c-ce0f6b3620d2',  # Windows Update Deployment Administrator
+        '0526716b-113d-4c15-b2c8-68e3c22b9f80'   # Authentication Policy Administrator
     )
     foreach ($rid in $adminRoleIds) {
         foreach ($a in @(Get-MgRoleManagementDirectoryRoleAssignment -Filter "roleDefinitionId eq '$rid'" -All -ErrorAction SilentlyContinue)) {

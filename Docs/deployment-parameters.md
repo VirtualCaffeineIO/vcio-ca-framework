@@ -10,7 +10,7 @@ Nothing in this framework carries a functional default that could lock a tenant 
 |---|---|---|---|---|
 | 1 | Break-glass account UPNs (2, cloud-only, FIDO2) | `SG-CA-BreakGlass` members | | |
 | 2 | All-employees dynamic membership rule | `SG-CA-Users` | | |
-| 3 | Admin role list confirmation (default: 23 shipped roles) | 100s policies | | |
+| 3 | Admin role list confirmation (default: 45 shipped roles, chosen by the Tier 0 criterion in the README; tenant-specific privileged holders go in `SG-CA-Privileged`, not into the role list) | 100s policies, CA705 | | |
 | 4 | Allowed countries | `VCIO-NL-AllowedCountries` | | |
 | 5 | Service account UPNs | `SG-CA-ServiceAccounts` members | | |
 | 6 | Service account egress IP ranges (per account/system) | `VCIO-NL-ServiceAccountIPs`, or `VCIO-NL-SA-<SYSTEM>` per instance | | |

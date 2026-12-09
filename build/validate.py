@@ -352,6 +352,78 @@ for f in sorted(policy_files):
             fail(f, "A9: template instance references no instance-scoped group "
                     "(expected its own SG-CA-Excl-CA<nnn>-<NAME>)")
 
+# --- A8b: one privileged role list. generate.py ADMIN_ROLE_TABLE is the
+# source (the Tier 0 criterion is written there). The prereqs script and the
+# privileged-scope reconciler carry hardcoded copies because they run without
+# Python; CA100, CA101, CA102 and CA705 carry it as includeRoles. All six must
+# be the same set, or a role is protected by one tool and invisible to another.
+# This is a repo rule: it runs here, in CI, and not in the drift validator,
+# which runs against tenant exports that carry no scripts.
+def _admin_roles_from_generator():
+    import importlib.util
+    sys.dont_write_bytecode = True        # no __pycache__ in the tree: CI checks it is clean
+    spec = importlib.util.spec_from_file_location(
+        "vcio_generate", os.path.join(ROOT, "build", "generate.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)          # module level builds POLICIES only; writes nothing
+    return mod.ADMIN_ROLE_TABLE
+
+def _ps_role_array(rel, var):
+    path = os.path.join(ROOT, rel)
+    if not os.path.exists(path):
+        findings.append(f"A8b: {rel} not found; cannot check its role list")
+        return None
+    text = open(path, encoding="utf-8").read()
+    m = re.search(r"\$" + re.escape(var) + r"\s*=\s*@\((.*?)\n\s*\)", text, re.S)
+    if not m:
+        findings.append(f"A8b: {rel} has no ${var} = @( ... ) array")
+        return None
+    return re.findall(r"'([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})'", m.group(1))
+
+try:
+    _table = _admin_roles_from_generator()
+except Exception as e:                    # a broken generator is its own failure
+    _table = None
+    findings.append(f"A8b: could not load ADMIN_ROLE_TABLE from build/generate.py: {e}")
+if _table is not None:
+    _gen = [rid for rid, _n, _b in _table]
+    if len(_gen) != len(set(_gen)):
+        findings.append("A8b: ADMIN_ROLE_TABLE lists a role twice")
+    for _rid, _name, _basis in _table:
+        if _basis not in ("T1", "T2", "T3"):
+            findings.append(f"A8b: {_name} has no Tier 0 basis (T1, T2 or T3): {_basis!r}")
+    _gen = set(_gen)
+    for _rel, _var in (("Prereqs/Invoke-VcioCaPrereqs.ps1", "adminRoleIds"),
+                       ("Tools/Compare-VcioPrivilegedScope.ps1", "ADMIN_ROLES")):
+        _copy = _ps_role_array(_rel, _var)
+        if _copy is None:
+            continue
+        if len(_copy) != len(set(_copy)):
+            findings.append(f"A8b: {_rel} ${_var} lists a role twice")
+        _missing, _extra = sorted(_gen - set(_copy)), sorted(set(_copy) - _gen)
+        if _missing or _extra:
+            findings.append(f"A8b: {_rel} ${_var} differs from generate.py "
+                            f"ADMIN_ROLE_TABLE. Missing: {_missing} Extra: {_extra}")
+    _role_policies = {"CA100", "CA101", "CA102", "CA705"}
+    _seen_role_policies = set()
+    for _f in sorted(policy_files):
+        if "Templates/" in _f.replace(os.sep, "/") or "Transition/" in _f.replace(os.sep, "/"):
+            continue
+        try:
+            _p = json.load(open(_f, encoding="utf-8"))
+        except Exception:
+            continue                      # already reported by load()
+        _n = (_p.get("displayName") or "")[:5]
+        if _n in _role_policies:
+            _seen_role_policies.add(_n)
+            _inc = set(((_p.get("conditions") or {}).get("users") or {}).get("includeRoles") or [])
+            if _inc != _gen:
+                findings.append(f"A8b: {_p.get('displayName')} includeRoles differs from "
+                                f"ADMIN_ROLE_TABLE. Missing: {sorted(_gen - _inc)} "
+                                f"Extra: {sorted(_inc - _gen)}")
+    for _n in sorted(_role_policies - _seen_role_policies):
+        findings.append(f"A8b: {_n} not found; the privileged role list must be targeted by it")
+
 # --- required identities present ---
 for folder, patterns in REQUIRED.items():
     names = present.get(folder, [])

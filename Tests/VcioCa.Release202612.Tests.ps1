@@ -187,3 +187,64 @@ Describe '2026.12.1 section B: CA703 requires risk remediation (rule C9)' {
         } finally { Remove-Item $tree -Recurse -Force }
     }
 }
+
+# ==========================================================================
+Describe '2026.12.1 section C: one privileged role list (rule A8b)' {
+
+    BeforeAll {
+        function Get-PsRoleArray([string]$File, [string]$Var) {
+            $src = Get-Content -Raw $File
+            $ast = [System.Management.Automation.Language.Parser]::ParseInput($src, [ref]$null, [ref]$null)
+            $assign = $ast.FindAll({
+                $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                $args[0].Left.Extent.Text -eq "`$$Var"
+            }, $true) | Select-Object -First 1
+            @($assign.Right.FindAll({ $args[0] -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) |
+                ForEach-Object { $_.Value })
+        }
+    }
+
+    It 'the two PowerShell copies hold the same set, with no duplicates' {
+        $a = Get-PsRoleArray (Join-Path $script:Root 'Prereqs/Invoke-VcioCaPrereqs.ps1') 'adminRoleIds'
+        $b = Get-PsRoleArray (Join-Path $script:Root 'Tools/Compare-VcioPrivilegedScope.ps1') 'ADMIN_ROLES'
+        $a.Count | Should -Be 45
+        @($a | Sort-Object -Unique).Count | Should -Be $a.Count
+        Compare-Object $a $b | Should -BeNullOrEmpty
+    }
+
+    It 'includes Windows Update Deployment Administrator and Authentication Policy Administrator' {
+        $a = Get-PsRoleArray (Join-Path $script:Root 'Prereqs/Invoke-VcioCaPrereqs.ps1') 'adminRoleIds'
+        $a | Should -Contain '32696413-001a-46ae-978c-ce0f6b3620d2'
+        $a | Should -Contain '0526716b-113d-4c15-b2c8-68e3c22b9f80'
+    }
+
+    It 'never includes Directory Synchronization Accounts (CA002 exempts it by role)' {
+        $a = Get-PsRoleArray (Join-Path $script:Root 'Prereqs/Invoke-VcioCaPrereqs.ps1') 'adminRoleIds'
+        $a | Should -Not -Contain 'd29b2b05-8046-44ba-8758-1e26182fcf32'
+    }
+
+    It 'A8b: a role dropped from the prereqs copy fails the release validator' {
+        $tree = New-TreeCopy
+        try {
+            $f = Join-Path $tree 'Prereqs/Invoke-VcioCaPrereqs.ps1'
+            $src = (Get-Content -Raw $f) -replace "\s*'0526716b-113d-4c15-b2c8-68e3c22b9f80'\s*# Authentication Policy Administrator", ''
+            $src = $src -replace "('32696413-001a-46ae-978c-ce0f6b3620d2'),", '$1'
+            [System.IO.File]::WriteAllText($f, $src, [System.Text.UTF8Encoding]::new($false))
+            $out = & $script:Python (Join-Path $tree 'build/validate.py') 2>&1 | Out-String
+            $LASTEXITCODE | Should -Not -Be 0
+            $out | Should -Match 'A8b: Prereqs/Invoke-VcioCaPrereqs.ps1 \$adminRoleIds differs'
+            $out | Should -Match '0526716b-113d-4c15-b2c8-68e3c22b9f80'
+        } finally { Remove-Item $tree -Recurse -Force }
+    }
+
+    It 'A8b: a policy whose includeRoles drifted fails the release validator' {
+        $tree = New-TreeCopy
+        try {
+            $f = Join-Path $tree 'Config/ConditionalAccess/CA101-VCIO-Privileged-CompliantDevice.json'
+            Edit-PolicyJson -File $f -Mutate { param($j) $j.conditions.users.includeRoles = @($j.conditions.users.includeRoles | Select-Object -Skip 1) }
+            $out = & $script:Python (Join-Path $tree 'build/validate.py') 2>&1 | Out-String
+            $LASTEXITCODE | Should -Not -Be 0
+            $out | Should -Match 'A8b: CA101-VCIO-Privileged-CompliantDevice includeRoles differs'
+        } finally { Remove-Item $tree -Recurse -Force }
+    }
+}

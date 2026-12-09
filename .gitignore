@@ -6,3 +6,6 @@
 # build/generate.py --instance writes. Those never belong in the public repo.
 # The example manifest DOES ship, so ignore subfolders only, not the folder.
 Deploy/*/
+
+# Python bytecode (build/validate.py imports build/generate.py for rule A8b).
+__pycache__/

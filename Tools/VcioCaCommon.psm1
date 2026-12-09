@@ -11,8 +11,10 @@
     Tests/VcioCa.Tests.ps1 covers this module with mocked Graph and Az
     cmdlets — one regression per finding.
 
-    Deliberately NOT here: ADMIN_ROLES. It already exists in three hardcoded
-    copies and a fourth would make that drift worse, not better.
+    Deliberately NOT here: ADMIN_ROLES. It exists in three copies
+    (build/generate.py, the prereqs script, Compare-VcioPrivilegedScope.ps1)
+    and build/validate.py rule A8b fails the build if they differ; a fourth
+    copy would only add a place for drift.
     Version 2026.9.1.
 #>
 
