@@ -28,7 +28,7 @@
     Microsoft.Graph.Reports, Microsoft.Graph.Devices.CorporateManagement.
     Ring4 additionally needs Microsoft.Online.SharePoint.PowerShell and
     ExchangeOnlineManagement.
-    Version 2026.9.1 — validate in a lab tenant before customer use.
+    Version 2026.12.1 — validate in a lab tenant before customer use.
 .EXAMPLE
     .\Invoke-VcioCaPrereqs.ps1 -Gate PreImport -Fix
 .EXAMPLE
@@ -74,22 +74,33 @@ $GateFailChecks = @{
         'SecurityDefaults','FoundationEnabled','PilotCA002Applied','FoundationBlocksObserved'
     )
     # B2
+    # 2026.12.1 D: device join scope and per-user quota gate from Ring 1.
+    # The Huntress campaign (3 Dec 2026) registered rogue devices through
+    # device code phishing; these settings cost nothing to fix before CA001.
     Ring1 = @(
         'SecurityDefaults','ServiceAccountCoverage','BreakGlassMembership',
         'BreakGlassCloudOnly','BreakGlassGlobalAdminPermanent','BreakGlassFido2',
-        'RegistrationReadiness','SyncAccountInventory'
+        'RegistrationReadiness','SyncAccountInventory',
+        'DeviceJoinScope','DeviceQuota'
     )
+    # CA003 enables in Ring 2, and Learn says it is not properly enforced
+    # while the tenant-wide device MFA setting is Yes.
     Ring2 = @(
         'SecurityDefaults','ServiceAccountCoverage','BreakGlassMembership',
         'BreakGlassCloudOnly','BreakGlassGlobalAdminPermanent','BreakGlassFido2',
-        'RegistrationReadiness','SyncAccountInventory','PartnerSignInTest'
+        'RegistrationReadiness','SyncAccountInventory','PartnerSignInTest',
+        'DeviceJoinScope','DeviceQuota','Ca003DeviceSetting'
     )
     # B3
     Ring3 = @(
         'SecurityDefaults','ServiceAccountCoverage','BreakGlassMembership',
         'BreakGlassCloudOnly','BreakGlassGlobalAdminPermanent','BreakGlassFido2',
         'RegistrationReadiness','SyncAccountInventory','PartnerSignInTest',
-        'PrivilegedPhishResistant','PrivilegedScopeClean'
+        'PrivilegedPhishResistant','PrivilegedScopeClean',
+        'DeviceJoinScope','DeviceQuota','Ca003DeviceSetting',
+        # CA101 and CA401 enforce here: both are All resources policies with
+        # resource exclusions, and CA101 requires compliance.
+        'BaselineScopeEnforcement','IntuneNoPolicyNotCompliant'
     )
     # B4
     Ring4 = @(
@@ -97,7 +108,9 @@ $GateFailChecks = @{
         'BreakGlassCloudOnly','BreakGlassGlobalAdminPermanent','BreakGlassFido2',
         'RegistrationReadiness','SyncAccountInventory',
         'AppProtectionPresent','AppProtectionAssignment','AppProtectionFilter',
-        'AppProtectionTargetedApps','SharePointAER','ExchangeAER'
+        'AppProtectionTargetedApps','SharePointAER','ExchangeAER',
+        'DeviceJoinScope','DeviceQuota','Ca003DeviceSetting',
+        'BaselineScopeEnforcement','IntuneNoPolicyNotCompliant'
     )
 }
 $gateList = $GateFailChecks[$Gate]
@@ -167,7 +180,10 @@ $scopes = @(
     'RoleManagement.Read.Directory', 'RoleEligibilitySchedule.Read.Directory',
     'AuditLog.Read.All',
     'DeviceManagementApps.ReadWrite.All',
-    'DeviceManagementConfiguration.ReadWrite.All'
+    'DeviceManagementConfiguration.ReadWrite.All',
+    # 2026.12.1 D: read the device registration policy (least privileged per
+    # https://learn.microsoft.com/graph/api/deviceregistrationpolicy-get?view=graph-rest-beta)
+    'Policy.Read.DeviceConfiguration'
 )
 Write-Host "Connecting to Microsoft Graph..." -ForegroundColor Cyan
 Connect-MgGraph -Scopes $scopes -NoWelcome
@@ -937,6 +953,65 @@ if ($tap.State -eq 'enabled') {
     Write-Check -Id 'TAP' -Name 'Temporary Access Pass method enabled' -Result 'PASS' -Detail 'Enabled. Review include/exclude targets in the auth methods policy.'
 } else {
     Write-Check -Id 'TAP' -Name 'Temporary Access Pass method enabled' -Result 'FAIL' -Detail 'TAP is the onboarding spine (CA004/CA203). Re-run with -Fix to enable, then scope targets.'
+}
+
+# ---------------------------------------------------------------- 12. 2026.12.1 prerequisites (D)
+# Verdict logic lives in Tools/VcioCaCommon.psm1, where it is tested; this
+# block only reads and prints. Every read failure is a FAIL, never a skip.
+$mDevice = if ($manifestData) { Get-VcioProp $manifestData 'deviceSettings' } else { $null }
+$mManual = if ($manifestData) { Get-VcioProp $manifestData 'manualChecks' } else { $null }
+
+# (a) Device registration policy: CA003's tenant setting, who may join, quota.
+$drp = $null; $drpError = $null
+try {
+    $drp = Invoke-MgGraphRequest -Method GET -Uri 'https://graph.microsoft.com/beta/policies/deviceRegistrationPolicy' -ErrorAction Stop
+} catch { $drpError = $_.Exception.Message }
+if ($drpError) {
+    foreach ($id in 'Ca003DeviceSetting','DeviceJoinScope','DeviceQuota') {
+        Write-Check -Id $id -Name "Device registration policy ($id)" -Result 'FAIL' `
+            -Detail "Could not read /beta/policies/deviceRegistrationPolicy: $drpError. Needs Policy.Read.DeviceConfiguration. Unreadable is not passable."
+    }
+} else {
+    $v = Test-VcioDeviceRegistrationMfaSetting -Policy $drp
+    Write-Check -Id 'Ca003DeviceSetting' -Name 'Device setting "Require MFA to register or join devices" is No (CA003 prerequisite)' -Result $v.Verdict -Detail $v.Reason
+    $decision = [string](Get-VcioProp $mDevice 'joinAllUsersDecision')
+    $v = Test-VcioDeviceJoinScope -Policy $drp -Decision $decision
+    Write-Check -Id 'DeviceJoinScope' -Name 'Who may Entra join devices' -Result $v.Verdict -Detail $v.Reason
+    $max = 10
+    $mq = Get-VcioProp $mDevice 'maxUserDeviceQuota'
+    if ($null -ne $mq) { $max = [int]$mq }
+    $v = Test-VcioDeviceQuota -Policy $drp -MaxQuota $max
+    Write-Check -Id 'DeviceQuota' -Name 'Maximum devices per user' -Result $v.Verdict -Detail $v.Reason
+}
+
+# (b) Intune: devices with no compliance policy are Not compliant.
+$dmSettings = $null; $dmError = $null
+try {
+    $dm = Invoke-MgGraphRequest -Method GET -Uri 'https://graph.microsoft.com/v1.0/deviceManagement?$select=settings' -ErrorAction Stop
+    $dmSettings = Get-VcioProp $dm 'settings'
+} catch { $dmError = $_.Exception.Message }
+$v = Test-VcioIntuneNoPolicyCompliance -Settings $dmSettings -ReadError $dmError -Attestation (Get-VcioProp $mManual 'intuneNoPolicyNotCompliant')
+Write-Check -Id 'IntuneNoPolicyNotCompliant' -Name 'Intune: devices with no compliance policy are Not compliant' -Result $v.Verdict -Detail $v.Reason
+
+# (c) Baseline scope enforcement. The setting is a manual check (no Graph
+# read is published); the affected-policy list is Microsoft's own query:
+# https://learn.microsoft.com/entra/identity/conditional-access/concept-enforcement-resource-exclusions#who-is-affected
+$affected = @(); $affError = $null
+try {
+    $affected = @(Get-VcioGraphCollection -Uri ("https://graph.microsoft.com/v1.0/identity/conditionalAccess/policies?" +
+        "`$filter=conditions/applications/includeApplications/any(a:a eq 'All') and conditions/applications/excludeApplications/any()" +
+        "&`$select=id,displayName,conditions") | ForEach-Object {
+            [pscustomobject]@{
+                DisplayName = Get-VcioProp $_ 'displayName'
+                ExcludeApplications = @(Get-VcioPropCollection (Get-VcioProp (Get-VcioProp $_ 'conditions') 'applications') 'excludeApplications')
+            } })
+} catch { $affError = $_.Exception.Message }
+if ($affError) {
+    Write-Check -Id 'BaselineScopeEnforcement' -Name 'Baseline scope enforcement and resource exclusions' -Result 'FAIL' `
+        -Detail "Could not list All resources policies with exclusions: $affError. Unreadable is not passable."
+} else {
+    $v = Test-VcioBaselineScopeAttestation -Attestation (Get-VcioProp $manifestData 'baselineScopes') -AffectedPolicies $affected
+    Write-Check -Id 'BaselineScopeEnforcement' -Name "Baseline scope enforcement; $($affected.Count) All resources polic(ies) with exclusions" -Result $v.Verdict -Detail $v.Reason
 }
 
 # ---------------------------------------------------------------- summary

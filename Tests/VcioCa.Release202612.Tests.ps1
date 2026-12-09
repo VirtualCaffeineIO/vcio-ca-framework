@@ -248,3 +248,156 @@ Describe '2026.12.1 section C: one privileged role list (rule A8b)' {
         } finally { Remove-Item $tree -Recurse -Force }
     }
 }
+
+# ==========================================================================
+Describe '2026.12.1 section D: prerequisite checks' {
+
+    BeforeAll {
+        Import-Module (Join-Path $script:Root 'Tools/VcioCaCommon.psm1') -Force
+        function New-Drp {
+            param([string]$Mfa = 'notRequired', [string]$Join = 'enumeratedDeviceRegistrationMembership', $Quota = 5)
+            @{
+                multiFactorAuthConfiguration = $Mfa
+                userDeviceQuota = $Quota
+                azureADJoin = @{ isAdminConfigurable = $true; allowedToJoin = @{ '@odata.type' = "#microsoft.graph.$Join"; users = @(); groups = @('g-autopilot') } }
+                azureADRegistration = @{ isAdminConfigurable = $false; allowedToRegister = @{ '@odata.type' = '#microsoft.graph.allDeviceRegistrationMembership' } }
+            }
+        }
+    }
+
+    Context 'CA003 prerequisite: Require MFA to register or join devices = No' {
+        It 'notRequired passes'  { (Test-VcioDeviceRegistrationMfaSetting -Policy (New-Drp -Mfa 'notRequired')).Verdict | Should -Be 'PASS' }
+        It 'required fails'      { (Test-VcioDeviceRegistrationMfaSetting -Policy (New-Drp -Mfa 'required')).Verdict | Should -Be 'FAIL' }
+        It 'an unknown value fails' { (Test-VcioDeviceRegistrationMfaSetting -Policy (New-Drp -Mfa 'unknownFutureValue')).Verdict | Should -Be 'FAIL' }
+        It 'null fails'          { (Test-VcioDeviceRegistrationMfaSetting -Policy $null).Verdict | Should -Be 'FAIL' }
+    }
+
+    Context 'who may join devices' {
+        It 'a named group passes' { (Test-VcioDeviceJoinScope -Policy (New-Drp)).Verdict | Should -Be 'PASS' }
+        It 'nobody passes'        { (Test-VcioDeviceJoinScope -Policy (New-Drp -Join 'noDeviceRegistrationMembership')).Verdict | Should -Be 'PASS' }
+        It 'all users with no recorded decision FAILS' {
+            $r = Test-VcioDeviceJoinScope -Policy (New-Drp -Join 'allDeviceRegistrationMembership')
+            $r.Verdict | Should -Be 'FAIL'
+            $r.Reason  | Should -Match 'joinAllUsersDecision'
+        }
+        It 'all users with a recorded decision passes, and says so' {
+            $r = Test-VcioDeviceJoinScope -Policy (New-Drp -Join 'allDeviceRegistrationMembership') -Decision 'Autopilot user-driven for all staff'
+            $r.Verdict | Should -Be 'PASS'
+            $r.Reason  | Should -Match 'recorded decision'
+        }
+    }
+
+    Context 'per-user device quota' {
+        It 'at the limit passes'   { (Test-VcioDeviceQuota -Policy (New-Drp -Quota 10) -MaxQuota 10).Verdict | Should -Be 'PASS' }
+        It 'above the limit fails' { (Test-VcioDeviceQuota -Policy (New-Drp -Quota 50) -MaxQuota 10).Verdict | Should -Be 'FAIL' }
+        It 'the default limit is 10' { (Test-VcioDeviceQuota -Policy (New-Drp -Quota 11)).Verdict | Should -Be 'FAIL' }
+        It 'a non-numeric quota fails' { (Test-VcioDeviceQuota -Policy (New-Drp -Quota 'lots')).Verdict | Should -Be 'FAIL' }
+    }
+
+    Context 'Intune: devices with no compliance policy' {
+        It 'secureByDefault true passes'  { (Test-VcioIntuneNoPolicyCompliance -Settings @{ secureByDefault = $true }).Verdict | Should -Be 'PASS' }
+        It 'secureByDefault false FAILS (the Compliant default)' {
+            $r = Test-VcioIntuneNoPolicyCompliance -Settings @{ secureByDefault = $false }
+            $r.Verdict | Should -Be 'FAIL'
+            $r.Reason  | Should -Match 'COMPLIANT'
+        }
+        It 'an unreadable setting with no attestation FAILS' {
+            (Test-VcioIntuneNoPolicyCompliance -Settings $null -ReadError '403 Forbidden').Verdict | Should -Be 'FAIL'
+        }
+        It 'an unreadable setting with a dated manual attestation passes, labelled MANUAL' {
+            $r = Test-VcioIntuneNoPolicyCompliance -Settings $null -ReadError '403' -Attestation ([pscustomobject]@{ value = 'NotCompliant'; verifiedDate = '2026-12-08' })
+            $r.Verdict | Should -Be 'PASS'
+            $r.Reason  | Should -Match 'MANUAL'
+        }
+        It 'an undated attestation does not count' {
+            (Test-VcioIntuneNoPolicyCompliance -Settings $null -Attestation ([pscustomobject]@{ value = 'NotCompliant' })).Verdict | Should -Be 'FAIL'
+        }
+        It 'a live read beats an attestation: false still FAILS' {
+            (Test-VcioIntuneNoPolicyCompliance -Settings @{ secureByDefault = $false } -Attestation ([pscustomobject]@{ value = 'NotCompliant'; verifiedDate = '2026-12-08' })).Verdict | Should -Be 'FAIL'
+        }
+    }
+
+    Context 'baseline scope enforcement (manual setting, automated exclusion list)' {
+        BeforeAll {
+            $script:Affected = @(
+                [pscustomobject]@{ DisplayName = 'CA401-VCIO-Guests-DefaultDenyApps'; ExcludeApplications = @('Office365','2793995e-0a7d-40d7-bd35-6968ba142197') }
+            )
+            $script:Just = @(
+                [pscustomobject]@{ policy = 'CA401-VCIO-Guests-DefaultDenyApps'; excludedApplication = 'Office365'; reason = 'guest collaboration' }
+                [pscustomobject]@{ policy = 'CA401-VCIO-Guests-DefaultDenyApps'; excludedApplication = '2793995e-0a7d-40d7-bd35-6968ba142197'; reason = 'My Apps' }
+            )
+        }
+        It 'no attestation FAILS and names the manual step' {
+            $r = Test-VcioBaselineScopeAttestation -Attestation $null -AffectedPolicies $script:Affected
+            $r.Verdict | Should -Be 'FAIL'
+            $r.Reason  | Should -Match 'BaselineScopesSettingsUX'
+        }
+        It 'enforced, dated, every exclusion justified: PASS' {
+            $a = [pscustomobject]@{ setting = 'enforced'; verifiedDate = '2026-12-08'; justifications = $script:Just }
+            (Test-VcioBaselineScopeAttestation -Attestation $a -AffectedPolicies $script:Affected).Verdict | Should -Be 'PASS'
+        }
+        It 'an unjustified exclusion FAILS and is named' {
+            $a = [pscustomobject]@{ setting = 'enforced'; verifiedDate = '2026-12-08'; justifications = @($script:Just[0]) }
+            $r = Test-VcioBaselineScopeAttestation -Attestation $a -AffectedPolicies $script:Affected
+            $r.Verdict | Should -Be 'FAIL'
+            $r.Reason  | Should -Match '2793995e'
+        }
+        It 'a justification with an empty reason does not count' {
+            $a = [pscustomobject]@{ setting = 'enforced'; verifiedDate = '2026-12-08'
+                justifications = @($script:Just[0], [pscustomobject]@{ policy = 'CA401-VCIO-Guests-DefaultDenyApps'; excludedApplication = '2793995e-0a7d-40d7-bd35-6968ba142197'; reason = '' }) }
+            (Test-VcioBaselineScopeAttestation -Attestation $a -AffectedPolicies $script:Affected).Verdict | Should -Be 'FAIL'
+        }
+        It 'disabled FAILS' {
+            $a = [pscustomobject]@{ setting = 'disabled'; verifiedDate = '2026-12-08'; justifications = $script:Just }
+            (Test-VcioBaselineScopeAttestation -Attestation $a -AffectedPolicies $script:Affected).Verdict | Should -Be 'FAIL'
+        }
+        It 'customized without a reason FAILS; with one it passes' {
+            $a = [pscustomobject]@{ setting = 'customized'; verifiedDate = '2026-12-08'; justifications = $script:Just }
+            (Test-VcioBaselineScopeAttestation -Attestation $a -AffectedPolicies $script:Affected).Verdict | Should -Be 'FAIL'
+            $a | Add-Member customizationReason 'LOB app X keeps legacy behaviour on CA200 until 2027-01-31'
+            (Test-VcioBaselineScopeAttestation -Attestation $a -AffectedPolicies $script:Affected).Verdict | Should -Be 'PASS'
+        }
+        It 'an undated attestation FAILS' {
+            $a = [pscustomobject]@{ setting = 'enforced'; justifications = $script:Just }
+            (Test-VcioBaselineScopeAttestation -Attestation $a -AffectedPolicies $script:Affected).Verdict | Should -Be 'FAIL'
+        }
+    }
+
+    Context 'gate wiring in the prereqs script' {
+        BeforeAll {
+            $src = Get-Content -Raw (Join-Path $script:Root 'Prereqs/Invoke-VcioCaPrereqs.ps1')
+            $ast = [System.Management.Automation.Language.Parser]::ParseInput($src, [ref]$null, [ref]$null)
+            $hash = $ast.FindAll({
+                $args[0] -is [System.Management.Automation.Language.HashtableAst] -and
+                ($args[0].KeyValuePairs.Item1.Extent.Text -contains 'PreImport')
+            }, $true) | Select-Object -First 1
+            $script:G = @{}
+            foreach ($kv in $hash.KeyValuePairs) { $script:G[$kv.Item1.Extent.Text] = $kv.Item2.Extent.Text }
+            $script:PrereqSrc = $src
+        }
+        It 'device join scope and quota gate from Ring 1' {
+            foreach ($ring in 'Ring1','Ring2','Ring3','Ring4') {
+                $script:G[$ring] | Should -Match "'DeviceJoinScope'"
+                $script:G[$ring] | Should -Match "'DeviceQuota'"
+            }
+        }
+        It 'the CA003 device setting gates from Ring 2, where CA003 enables' {
+            $script:G['Ring1'] | Should -Not -Match "'Ca003DeviceSetting'"
+            foreach ($ring in 'Ring2','Ring3','Ring4') { $script:G[$ring] | Should -Match "'Ca003DeviceSetting'" }
+        }
+        It 'baseline scopes and the Intune compliance default gate from Ring 3, where CA101 and CA401 enable' {
+            foreach ($ring in 'Ring3','Ring4') {
+                $script:G[$ring] | Should -Match "'BaselineScopeEnforcement'"
+                $script:G[$ring] | Should -Match "'IntuneNoPolicyNotCompliant'"
+            }
+        }
+        It 'every new check id the gates name is actually emitted by the script' {
+            foreach ($id in 'DeviceJoinScope','DeviceQuota','Ca003DeviceSetting','BaselineScopeEnforcement','IntuneNoPolicyNotCompliant') {
+                $script:PrereqSrc | Should -Match ("-Id '$id'")
+            }
+        }
+        It 'the device registration read failure is a FAIL for all three checks, never a skip' {
+            $script:PrereqSrc | Should -Match "foreach \(\`$id in 'Ca003DeviceSetting','DeviceJoinScope','DeviceQuota'\)"
+        }
+    }
+}

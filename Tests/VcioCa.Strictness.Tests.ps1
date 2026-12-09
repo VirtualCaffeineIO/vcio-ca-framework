@@ -91,6 +91,15 @@ $script:EmptyObjectCases = @(
                                               DeviceDetail = [pscustomobject]@{ OperatingSystem = 'Windows 10'; IsCompliant = $true }
                                               AppliedConditionalAccessPolicies = @([pscustomobject]@{ Id = 'p1'; Result = 'success' }) }) } }
     @{ Name = 'Get-VcioPolicyName';                    Call = { Get-VcioPolicyName ([pscustomobject]@{}) } }
+    # 2026.12.1 section D prerequisite checks
+    @{ Name = 'Test-VcioBaselineScopeAttestation';     Call = { Test-VcioBaselineScopeAttestation -Attestation ([pscustomobject]@{}) -AffectedPolicies ([pscustomobject]@{}) } }
+    @{ Name = 'Test-VcioBaselineScopeAttestation (empty policy, real attestation)'; Call = {
+            Test-VcioBaselineScopeAttestation -AffectedPolicies @([pscustomobject]@{}) `
+                -Attestation ([pscustomobject]@{ setting = 'enforced'; verifiedDate = '2026-12-01' }) } }
+    @{ Name = 'Test-VcioIntuneNoPolicyCompliance';     Call = { Test-VcioIntuneNoPolicyCompliance -Settings ([pscustomobject]@{}) -Attestation ([pscustomobject]@{}) } }
+    @{ Name = 'Test-VcioDeviceRegistrationMfaSetting'; Call = { Test-VcioDeviceRegistrationMfaSetting -Policy ([pscustomobject]@{}) } }
+    @{ Name = 'Test-VcioDeviceJoinScope';              Call = { Test-VcioDeviceJoinScope -Policy ([pscustomobject]@{}) } }
+    @{ Name = 'Test-VcioDeviceQuota';                  Call = { Test-VcioDeviceQuota -Policy ([pscustomobject]@{}) } }
 )
 
 # ---- case (b): one-element results from every helper ------------------
@@ -130,6 +139,13 @@ $script:SingleElementCases = @(
     @{ Name = 'Assert-VcioTenantContext (match)';      Call = {
             Mock Get-MgContext { [pscustomobject]@{ TenantId = 't1' } } -ModuleName VcioCaCommon
             Assert-VcioTenantContext -ExpectedTenantId 't1' } }
+    @{ Name = 'Test-VcioBaselineScopeAttestation (1 justification, 1 policy, 1 app)'; Call = {
+            Test-VcioBaselineScopeAttestation `
+                -Attestation ([pscustomobject]@{ setting = 'enforced'; verifiedDate = '2026-12-01'
+                                                 justifications = @([pscustomobject]@{ policy = 'CA401'; excludedApplication = 'Office365'; reason = 'r' }) }) `
+                -AffectedPolicies @([pscustomobject]@{ DisplayName = 'CA401'; ExcludeApplications = @('Office365') }) } }
+    @{ Name = 'Test-VcioDeviceJoinScope (1 group)';    Call = {
+            Test-VcioDeviceJoinScope -Policy @{ azureADJoin = @{ allowedToJoin = @{ '@odata.type' = '#microsoft.graph.enumeratedDeviceRegistrationMembership'; users = @(); groups = @('g1') } } } } }
     @{ Name = 'Assert-VcioTenantContext (empty ctx)';  Call = {
             Mock Get-MgContext { [pscustomobject]@{} } -ModuleName VcioCaCommon
             Assert-VcioTenantContext -ExpectedTenantId 't1' } }
@@ -207,6 +223,22 @@ Describe 'StrictMode sweep — case (a) yields the FAIL-SAFE verdict' {
         ($r.Failures -join ' ') | Should -Match 'absent from its applied-policies list'
     }
 
+    It '7 the 2026.12.1 prerequisite checks: an empty object is FAIL, with a reason, in every one' {
+        # Each of these reads a tenant setting the gates depend on. Unreadable
+        # or absent must push the gate to FAIL — a missing property read as
+        # "the setting is fine" is exactly the silent pass the work order bans.
+        foreach ($r in @(
+            (Test-VcioBaselineScopeAttestation -Attestation ([pscustomobject]@{}) -AffectedPolicies @()),
+            (Test-VcioIntuneNoPolicyCompliance -Settings ([pscustomobject]@{}) -Attestation ([pscustomobject]@{})),
+            (Test-VcioDeviceRegistrationMfaSetting -Policy ([pscustomobject]@{})),
+            (Test-VcioDeviceJoinScope -Policy ([pscustomobject]@{})),
+            (Test-VcioDeviceQuota -Policy ([pscustomobject]@{}))
+        )) {
+            $r.Verdict | Should -Be 'FAIL'
+            $r.Reason  | Should -Not -BeNullOrEmpty
+        }
+    }
+
     It 'no empty-object case resolves to a passing verdict' {
         # The blanket statement the six assertions above make individually.
         # If a future change makes any of these return a pass, this fails even
@@ -216,7 +248,12 @@ Describe 'StrictMode sweep — case (a) yields the FAIL-SAFE verdict' {
             (Test-VcioPermanentRoleAssignment -PrincipalId 'u1' -ScheduleInstances ([pscustomobject]@{})).Pass,
             (Test-VcioPrincipalInPolicyScope -PrincipalId 'u1' -PolicyUsers ([pscustomobject]@{}) -TransitiveGroupIds @('g1')).InScope,
             (Test-VcioUserInStandardScope -PrincipalId 'u1' -TransitiveGroupIds @('g1') -UsersGroupId 'g1' -Policies ([pscustomobject]@{})).InScope,
-            (Test-VcioStandardCoverage -SignIns @([pscustomobject]@{ CreatedDateTime = [datetime]'2026-01-02Z' }) -Policies ([pscustomobject]@{}) -RemovedAt ([datetime]'2026-01-01Z')).Verified
+            (Test-VcioStandardCoverage -SignIns @([pscustomobject]@{ CreatedDateTime = [datetime]'2026-01-02Z' }) -Policies ([pscustomobject]@{}) -RemovedAt ([datetime]'2026-01-01Z')).Verified,
+            ((Test-VcioBaselineScopeAttestation -Attestation ([pscustomobject]@{}) -AffectedPolicies @()).Verdict -eq 'PASS'),
+            ((Test-VcioIntuneNoPolicyCompliance -Settings ([pscustomobject]@{}) -Attestation ([pscustomobject]@{})).Verdict -eq 'PASS'),
+            ((Test-VcioDeviceRegistrationMfaSetting -Policy ([pscustomobject]@{})).Verdict -eq 'PASS'),
+            ((Test-VcioDeviceJoinScope -Policy ([pscustomobject]@{})).Verdict -eq 'PASS'),
+            ((Test-VcioDeviceQuota -Policy ([pscustomobject]@{})).Verdict -eq 'PASS')
         )
         @($verdicts | Where-Object { $_ }).Count | Should -Be 0
     }
@@ -232,7 +269,9 @@ Describe 'StrictMode sweep — coverage' {
             'Test-VcioIpInRange', 'Test-VcioPermanentRoleAssignment', 'Test-VcioPrincipalInPolicyScope',
             'Test-VcioSignInsWithinFence', 'Test-VcioStandardCoverage', 'Test-VcioUserInStandardScope',
             'Get-VcioGraphCollection', 'Invoke-VcioAzGraphQuery', 'Assert-VcioTenantContext',
-            'Get-VcioProp', 'Get-VcioPropCollection', 'Get-VcioPolicyName'
+            'Get-VcioProp', 'Get-VcioPropCollection', 'Get-VcioPolicyName',
+            'Test-VcioBaselineScopeAttestation', 'Test-VcioIntuneNoPolicyCompliance',
+            'Test-VcioDeviceRegistrationMfaSetting', 'Test-VcioDeviceJoinScope', 'Test-VcioDeviceQuota'
         )
         # Inputs are strings only: no object shape to get wrong.
         $noObjectInput = @('ConvertTo-VcioCidr', 'Test-VcioIsParsableIp', 'Test-VcioIpInRanges')
