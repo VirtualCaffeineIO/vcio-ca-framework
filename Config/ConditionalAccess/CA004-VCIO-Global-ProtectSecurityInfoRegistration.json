@@ -60,7 +60,13 @@
       "excludeRoles@odata.type": "#Collection(String)",
       "excludeRoles": [],
       "includeGuestsOrExternalUsers": null,
-      "excludeGuestsOrExternalUsers": null
+      "excludeGuestsOrExternalUsers": {
+        "guestOrExternalUserTypes": "internalGuest,b2bCollaborationGuest,b2bCollaborationMember,b2bDirectConnectUser,otherExternalUser,serviceProvider",
+        "externalTenants": {
+          "@odata.type": "#microsoft.graph.conditionalAccessAllExternalTenants",
+          "membershipKind": "all"
+        }
+      }
     }
   },
   "grantControls": {
@@ -76,5 +82,20 @@
     "termsOfUse": [],
     "authenticationStrength": null
   },
-  "sessionControls": null
+  "sessionControls": {
+    "@odata.type": "#microsoft.graph.conditionalAccessSessionControls",
+    "disableResilienceDefaults": null,
+    "cloudAppSecurity": null,
+    "signInFrequency": {
+      "value": null,
+      "type": null,
+      "authenticationType": "primaryAndSecondaryAuthentication",
+      "frequencyInterval": "everyTime",
+      "isEnabled": true
+    },
+    "persistentBrowser": null,
+    "continuousAccessEvaluation": null,
+    "secureSignInSession": null,
+    "applicationEnforcedRestrictions": null
+  }
 }

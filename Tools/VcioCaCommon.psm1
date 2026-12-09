@@ -11,9 +11,11 @@
     Tests/VcioCa.Tests.ps1 covers this module with mocked Graph and Az
     cmdlets — one regression per finding.
 
-    Deliberately NOT here: ADMIN_ROLES. It already exists in three hardcoded
-    copies and a fourth would make that drift worse, not better.
-    Version 2026.9.1.
+    Deliberately NOT here: ADMIN_ROLES. It exists in three copies
+    (build/generate.py, the prereqs script, Compare-VcioPrivilegedScope.ps1)
+    and build/validate.py rule A8b fails the build if they differ; a fourth
+    copy would only add a place for drift.
+    Version 2026.12.1.
 #>
 
 Set-StrictMode -Version Latest
@@ -881,9 +883,195 @@ function Test-VcioStandardCoverage {
     }
 }
 
+# ============================================================ 2026.12.1 prerequisites
+# Section D of the 2026.12.1 work order. Each function takes what Graph (or
+# the manifest) returned and gives a verdict; the prereqs script does the
+# reads and prints. Every one is fail-safe: an absent or partial object is a
+# FAIL with a reason, never a pass, because "we could not see the setting" is
+# not "the setting is right". Sources are named in each function.
+
+function New-VcioVerdict([string]$Verdict, [string]$Reason) {
+    [pscustomobject]@{ Verdict = $Verdict; Reason = $Reason }
+}
+
+function Test-VcioBaselineScopeAttestation {
+    <#
+    .SYNOPSIS Is baseline scope enforcement confirmed, and is every resource exclusion justified?
+    .DESCRIPTION Learn: All resources policies with a resource exclusion now
+    evaluate baseline-scope sign-ins (rollout from 15 June 2026) unless the
+    tenant opted out in the Baseline scopes settings
+    (https://learn.microsoft.com/entra/identity/conditional-access/concept-enforcement-resource-exclusions).
+    Graph publishes no read of that setting, so the setting itself is a
+    MANUAL check recorded in manifest.baselineScopes. Graph does publish the
+    query for the affected policies; the caller runs it and passes the result
+    as -AffectedPolicies, and every (policy, excluded app) pair it returns must
+    carry a written justification in the manifest.
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowNull()]$Attestation,
+        [AllowNull()][AllowEmptyCollection()]$AffectedPolicies
+    )
+    if ($null -eq $Attestation -or -not (Test-VcioHasProperty $Attestation 'setting')) {
+        return New-VcioVerdict 'FAIL' 'No manifest.baselineScopes record. Graph exposes no read of the Baseline scopes setting, so this is a manual check: open https://aka.ms/BaselineScopesSettingsUX, record what it shows in manifest.baselineScopes (setting, verifiedDate, verifiedBy), and justify every resource exclusion.'
+    }
+    $setting = [string](Get-VcioProp $Attestation 'setting')
+    $date    = [string](Get-VcioProp $Attestation 'verifiedDate')
+    if ([string]::IsNullOrWhiteSpace($date)) {
+        return New-VcioVerdict 'FAIL' 'manifest.baselineScopes has no verifiedDate. An undated attestation is not evidence.'
+    }
+    switch ($setting) {
+        'enforced'   { }
+        'customized' {
+            if ([string]::IsNullOrWhiteSpace([string](Get-VcioProp $Attestation 'customizationReason'))) {
+                return New-VcioVerdict 'FAIL' 'Baseline scopes are set to Customize behavior, which retains the legacy bypass for some policies, and manifest.baselineScopes.customizationReason is empty. Record which policies keep the legacy behaviour and why.'
+            }
+        }
+        'disabled' {
+            return New-VcioVerdict 'FAIL' 'Baseline scope enforcement is DISABLED. Every All resources policy with an exclusion (CA101, CA200, CA201, CA401, CA200-TRANSITION) lets baseline-scope sign-ins through unevaluated. Enable enforcement before enforcing those policies.'
+        }
+        default {
+            return New-VcioVerdict 'FAIL' "manifest.baselineScopes.setting is '$setting'; expected enforced, customized or disabled."
+        }
+    }
+
+    $justified = @{}
+    foreach ($j in @(Get-VcioPropCollection $Attestation 'justifications')) {
+        $key = '{0}|{1}' -f [string](Get-VcioProp $j 'policy'), [string](Get-VcioProp $j 'excludedApplication')
+        if (-not [string]::IsNullOrWhiteSpace([string](Get-VcioProp $j 'reason'))) { $justified[$key] = $true }
+    }
+    $missing = @()
+    $pairs = 0
+    foreach ($p in @(@($AffectedPolicies) | Where-Object { $_ })) {
+        $name = Get-VcioPolicyName $p
+        foreach ($app in @(Get-VcioPropCollection $p 'ExcludeApplications')) {
+            $pairs++
+            if (-not $justified.ContainsKey("$name|$app")) { $missing += "$name excludes $app" }
+        }
+    }
+    if ($missing.Count) {
+        return New-VcioVerdict 'FAIL' ("Resource exclusions with no written justification in manifest.baselineScopes.justifications: " + ($missing -join '; '))
+    }
+    New-VcioVerdict 'PASS' "Baseline scopes '$setting', verified $date; $pairs resource exclusion(s) justified."
+}
+
+function Test-VcioIntuneNoPolicyCompliance {
+    <#
+    .SYNOPSIS Are devices with no compliance policy marked Not compliant?
+    .DESCRIPTION Intune's "Mark devices with no compliance policy assigned as"
+    defaults to Compliant; Learn says to set it to Not compliant when
+    Conditional Access uses compliance
+    (https://learn.microsoft.com/intune/device-security/compliance/overview#compliance-policy-settings).
+    Graph: deviceManagementSettings.secureByDefault, "Device should be
+    noncompliant when there is no compliance policy targeted when this is true"
+    (https://learn.microsoft.com/graph/api/resources/intune-deviceconfig-devicemanagementsettings?view=graph-rest-1.0).
+    If the read failed, a dated manual attestation is accepted in its place;
+    without one the check FAILs.
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowNull()]$Settings,
+        [string]$ReadError,
+        [AllowNull()]$Attestation
+    )
+    if ($null -ne $Settings -and (Test-VcioHasProperty $Settings 'secureByDefault')) {
+        $v = Get-VcioProp $Settings 'secureByDefault'
+        if ($v -eq $true) { return New-VcioVerdict 'PASS' 'secureByDefault is true: devices with no compliance policy are Not compliant.' }
+        return New-VcioVerdict 'FAIL' "secureByDefault is '$v': devices with no compliance policy are treated as COMPLIANT, so they satisfy every require-compliant-device policy. Set Endpoint security > Device compliance > Compliance policy settings > Mark devices with no compliance policy assigned as: Not compliant."
+    }
+    $date  = [string](Get-VcioProp $Attestation 'verifiedDate')
+    $value = [string](Get-VcioProp $Attestation 'value')
+    if (-not [string]::IsNullOrWhiteSpace($date) -and $value -eq 'NotCompliant') {
+        return New-VcioVerdict 'PASS' "Graph read unavailable ($ReadError); MANUAL attestation dated $date records Not compliant."
+    }
+    $why = if ($ReadError) { $ReadError } else { 'the response carried no secureByDefault' }
+    New-VcioVerdict 'FAIL' "Could not read the Intune compliance policy settings ($why). Unreadable is not passable: check the setting in the Intune admin center and record it in manifest.manualChecks.intuneNoPolicyNotCompliant (value NotCompliant, verifiedDate)."
+}
+
+function Test-VcioDeviceRegistrationMfaSetting {
+    <#
+    .SYNOPSIS Is the tenant-wide "Require MFA to register or join devices" set to No?
+    .DESCRIPTION Learn: with a Register or join devices Conditional Access
+    policy (CA003), this device setting must be No, "Otherwise, Conditional
+    Access policies with this user action aren't properly enforced"
+    (https://learn.microsoft.com/entra/identity/conditional-access/policy-all-users-device-registration).
+    Graph beta deviceRegistrationPolicy.multiFactorAuthConfiguration:
+    notRequired | required
+    (https://learn.microsoft.com/graph/api/resources/deviceregistrationpolicy?view=graph-rest-beta).
+    #>
+    [CmdletBinding()]
+    param([AllowNull()]$Policy)
+    $v = [string](Get-VcioProp $Policy 'multiFactorAuthConfiguration')
+    switch ($v) {
+        'notRequired' { New-VcioVerdict 'PASS' 'Device setting "Require MFA to register or join devices" is No; CA003 is the single control.' }
+        'required'    { New-VcioVerdict 'FAIL' 'Device setting "Require MFA to register or join devices" is Yes. Learn: CA003 is not properly enforced until it is No. Entra ID > Devices > Device settings.' }
+        default       { New-VcioVerdict 'FAIL' "Device registration policy carries no readable multiFactorAuthConfiguration ('$v'). Unreadable is not passable." }
+    }
+}
+
+function Test-VcioDeviceJoinScope {
+    <#
+    .SYNOPSIS Who may Microsoft Entra join devices?
+    .DESCRIPTION Huntress (3 Dec 2026) recorded 468 rogue device registrations
+    in November through device code phishing, and recommends limiting who can
+    register devices and how many. "All users may join" is the default; it is
+    a FAIL unless the tenant records the decision to keep it
+    (manifest.deviceSettings.joinAllUsersDecision). Graph beta
+    deviceRegistrationPolicy.azureADJoin.allowedToJoin, typed
+    all / enumerated / noDeviceRegistrationMembership
+    (https://learn.microsoft.com/graph/api/resources/azureadjoinpolicy?view=graph-rest-beta).
+    Registration (azureADRegistration) is reported, not gated: Learn's own
+    example shows it as not admin-configurable.
+    #>
+    [CmdletBinding()]
+    param([AllowNull()]$Policy, [string]$Decision)
+    $join = Get-VcioProp $Policy 'azureADJoin'
+    $allowed = Get-VcioProp $join 'allowedToJoin'
+    $type = [string](Get-VcioProp $allowed '@odata.type')
+    $reg = Get-VcioProp $Policy 'azureADRegistration'
+    $regType = [string](Get-VcioProp (Get-VcioProp $reg 'allowedToRegister') '@odata.type')
+    $regNote = if ($regType) { " Registration: $($regType -replace '^#microsoft\.graph\.','')." } else { '' }
+    if ($type -like '*noDeviceRegistrationMembership') {
+        return New-VcioVerdict 'PASS' "Nobody may Entra join devices.$regNote"
+    }
+    if ($type -like '*enumeratedDeviceRegistrationMembership') {
+        $u = @(Get-VcioPropCollection $allowed 'users').Count
+        $g = @(Get-VcioPropCollection $allowed 'groups').Count
+        return New-VcioVerdict 'PASS' "Entra join restricted to $u user(s) and $g group(s).$regNote"
+    }
+    if ($type -like '*allDeviceRegistrationMembership') {
+        if (-not [string]::IsNullOrWhiteSpace($Decision)) {
+            return New-VcioVerdict 'PASS' "All users may Entra join devices, by recorded decision: $Decision.$regNote"
+        }
+        return New-VcioVerdict 'FAIL' "All users may Entra join devices, and no decision is recorded in manifest.deviceSettings.joinAllUsersDecision. Restrict it to the enrolment staff or Autopilot group, or record why not.$regNote"
+    }
+    New-VcioVerdict 'FAIL' "Device registration policy carries no readable azureADJoin.allowedToJoin ('$type'). Unreadable is not passable."
+}
+
+function Test-VcioDeviceQuota {
+    <#
+    .SYNOPSIS Is the per-user device quota at or below the tenant's maximum?
+    .DESCRIPTION Graph beta deviceRegistrationPolicy.userDeviceQuota, default
+    50 (https://learn.microsoft.com/graph/api/resources/deviceregistrationpolicy?view=graph-rest-beta).
+    The framework default maximum is 10 (manifest.deviceSettings.maxUserDeviceQuota
+    overrides it). A rogue registration needs one free slot.
+    #>
+    [CmdletBinding()]
+    param([AllowNull()]$Policy, [int]$MaxQuota = 10)
+    $raw = Get-VcioProp $Policy 'userDeviceQuota'
+    $q = 0
+    if ($null -eq $raw -or -not [int]::TryParse([string]$raw, [ref]$q)) {
+        return New-VcioVerdict 'FAIL' "Device registration policy carries no readable userDeviceQuota ('$raw'). Unreadable is not passable."
+    }
+    if ($q -le $MaxQuota) { return New-VcioVerdict 'PASS' "Maximum devices per user is $q (limit $MaxQuota)." }
+    New-VcioVerdict 'FAIL' "Maximum devices per user is $q, above the limit of $MaxQuota. Entra ID > Devices > Device settings > Maximum number of devices per user."
+}
+
 Export-ModuleMember -Function Test-VcioHasProperty, Get-VcioProp, Get-VcioPropCollection, Get-VcioPolicyName, ConvertTo-VcioCidr, Test-VcioIpInRange, Test-VcioIpInRanges, Test-VcioIsParsableIp,
     Get-VcioNamedLocationRanges, Get-VcioGraphCollection, Invoke-VcioAzGraphQuery,
     Assert-VcioTenantContext, Resolve-VcioObjectId, Test-VcioPermanentRoleAssignment,
     Test-VcioPrincipalInPolicyScope, Test-VcioSignInsWithinFence, Test-VcioStandardCoverage,
     Get-VcioSignInClientCategory, Get-VcioSignInPlatform,
-    Test-VcioCompliantDeviceExcludeFilter, Test-VcioUserInStandardScope
+    Test-VcioCompliantDeviceExcludeFilter, Test-VcioUserInStandardScope,
+    Test-VcioBaselineScopeAttestation, Test-VcioIntuneNoPolicyCompliance,
+    Test-VcioDeviceRegistrationMfaSetting, Test-VcioDeviceJoinScope, Test-VcioDeviceQuota

@@ -34,6 +34,15 @@ BUILTIN_STRENGTHS = {"00000000-0000-0000-0000-000000000002",
 
 # C5 — the one device-filter string any standard policy may carry.
 FILTER_COMPLIANT = 'device.isCompliant -eq True'
+# C5 (2026.12.1): the one other string, allowed ONLY on a policy whose session
+# control is token protection: Microsoft's documented exclusions for device
+# registration types token protection does not support. Kept identical to
+# build/generate.py FILTER_TOKEN_PROTECTION.
+FILTER_TOKEN_PROTECTION = (
+    '(device.systemLabels -contains "CloudPC" -and device.trustType -eq "AzureAD")'
+    ' -or (device.systemLabels -contains "AzureVirtualDesktop" -and device.trustType -eq "AzureAD")'
+    ' -or (device.systemLabels -contains "MicrosoftPowerAutomate" -and device.trustType -eq "AzureAD")'
+    ' -or (device.profileType -eq "SecureVM" -and device.trustType -eq "AzureAD")')
 
 # Required policy identities, by folder, as displayName patterns. Presence is
 # checked; the count is not.
@@ -47,11 +56,15 @@ REQUIRED = {
         "200", "201", "202", "203", "204",
         "300", "301",
         "400", "401", "402", "403",
-        "500", "501",
-        "600", "601", "602"),
+        "500", "501", "705"),
     "Config-Overlay-P2/ConditionalAccess": _each(
-        "700", "701", "702", "703", "704", "705"),
+        "700", "701", "702", "703"),
+    # 2026.12.1 section A: agent Conditional Access is licensed by Agent 365
+    # or E7, not by P1/P2, so the agent policies are their own overlay.
+    "Config-Overlay-Agent365/ConditionalAccess": _each(
+        "600", "601", "602", "704"),
     "Templates/ConditionalAccess": [
+        r"^CA004-VCIO-Global-ProtectSecurityInfoRegistration-OPTIN$",
         r"^CA500-VCIO-ServiceAccounts-IPFence-SYSTEMNAME$",
         r"^CA501-VCIO-ServiceAccounts-RestrictApps-SYSTEMNAME$",
     ] + _each("800", "801", "802", "803"),
@@ -130,7 +143,12 @@ if mt:
 excl_usage = {}
 group_usage = {}
 policy_dirs = ["Config/ConditionalAccess", "Config-Overlay-P2/ConditionalAccess",
+               "Config-Overlay-Agent365/ConditionalAccess",
                "Templates/ConditionalAccess", "Transition/ConditionalAccess"]
+AGENT_DIR = "Config-Overlay-Agent365/ConditionalAccess"
+# The documented "all agent users" value. Source, read 2026-12-08:
+# https://learn.microsoft.com/entra/agent-id/disable-agent-identities#policy-2-block-agents-user-account-authentication
+AGENT_USERS_ALL = "AllAgentIdUsers"
 policy_files = [f for d in policy_dirs
                 for f in glob.glob(os.path.join(ROOT, d, "*.json"))]
 seen_numbers = {}
@@ -151,7 +169,8 @@ for f in sorted(policy_files):
     # A shipped template still carries its placeholder; anything else under a
     # template number is an INSTANCE and gets the full structural treatment.
     is_shipped_template = is_template_dir and (name.endswith("-APPNAME")
-                                               or name.endswith("-SYSTEMNAME"))
+                                               or name.endswith("-SYSTEMNAME")
+                                               or name.endswith("-OPTIN"))
     is_instance = is_template_dir and not is_shipped_template
 
     # filename <-> displayName
@@ -198,6 +217,7 @@ for f in sorted(policy_files):
     # so the principals must come from an agent block that actually names some.
     # A non-null block with empty collections is still inert, and
     # agentIdRiskLevels is a CONDITION, not a scope.
+    targets_agent_users = AGENT_USERS_ALL in inc_users
     if inc_users == ["None"]:
         ca = cond.get("clientApplications") or {}
         ag = cond.get("agents") or {}
@@ -236,12 +256,39 @@ for f in sorted(policy_files):
                         "over a population already inside CA002's MFA scope — MFA "
                         "alone satisfies it, so the policy enforces nothing new")
 
+    # --- C9: risk remediation and password change. Graph's own rules for the
+    # two controls, read 2026-12-08:
+    # https://learn.microsoft.com/graph/api/resources/conditionalaccessgrantcontrols?view=graph-rest-1.0
+    # and Learn's statement that remediation is "not supported for external
+    # and guest users" (id-protection/concept-identity-protection-policies).
+    ctl = set((g or {}).get("builtInControls") or [])
+    if "riskRemediation" in ctl:
+        if "passwordChange" in ctl:
+            fail(f, "C9: riskRemediation and passwordChange must be used separately")
+        if g.get("operator") != "AND" or not g.get("authenticationStrength"):
+            fail(f, "C9: riskRemediation must be accompanied by authenticationStrength with operator AND")
+        if not cond.get("userRiskLevels"):
+            fail(f, "C9: riskRemediation must be used in a policy containing userRiskLevels")
+        if apps.get("includeApplications") != ["All"] or apps.get("excludeApplications"):
+            fail(f, "C9: riskRemediation must target All resources with no exclusions")
+        exg = users.get("excludeGuestsOrExternalUsers") or {}
+        if (inc_users == ["All"] or users.get("includeGuestsOrExternalUsers")) and not exg.get("guestOrExternalUserTypes"):
+            fail(f, "C9: riskRemediation is not supported for guests and external users; exclude them")
+    if "passwordChange" in ctl and not ({"mfa"} <= ctl and g.get("operator") == "AND"):
+        fail(f, "C9: passwordChange must be accompanied by mfa with operator AND")
+
     # --- C5: device filters. One string, one meaning. Ownership is not a
     # security state. Transition/ is the only place another filter may appear.
     devs = cond.get("devices") or {}
     dfilter = devs.get("deviceFilter") or {}
     rule = dfilter.get("rule")
-    if rule and not is_transition and rule != FILTER_COMPLIANT:
+    is_token_protection = bool(((s or {}).get("secureSignInSession") or {}).get("isEnabled"))
+    if rule and is_token_protection:
+        if rule != FILTER_TOKEN_PROTECTION or dfilter.get("mode") != "exclude":
+            fail(f, f"C5 FILTER DRIFT: a token protection policy may carry only "
+                    f"the documented exclusion filter in exclude mode, "
+                    f"{FILTER_TOKEN_PROTECTION!r}; found {dfilter.get('mode')!r} {rule!r}")
+    elif rule and not is_transition and rule != FILTER_COMPLIANT:
         fail(f, f"C5 FILTER DRIFT: device filter is {rule!r}; every standard "
                 f"policy must use exactly {FILTER_COMPLIANT!r}")
 
@@ -275,9 +322,28 @@ for f in sorted(policy_files):
 
     # break-glass excluded from every user-scoped, non-agent policy
     is_agent = bool(cond.get("agents") or cond.get("clientApplications")
-                    or cond.get("agentIdRiskLevels")) or inc_users == ["None"]
+                    or cond.get("agentIdRiskLevels")) or inc_users == ["None"] \
+        or targets_agent_users
     if bg_id and not is_agent and bg_id not in exc_groups:
         fail(f, "break-glass group not excluded")
+
+    # --- C7: agent policies. Group-based include/exclude is not supported for
+    # agents (https://learn.microsoft.com/entra/identity/conditional-access/agent-id
+    # "Boundaries and limitations"), so a group on an agent policy is a scope
+    # the service ignores. And "all users" never reaches agent users, so a
+    # policy mixing AllAgentIdUsers with human scope is a design error.
+    if is_agent:
+        if inc_groups or exc_groups:
+            fail(f, "C7 AGENT GROUPS: group include/exclude is not supported for "
+                    "agents; this scope would be silently ignored")
+        if targets_agent_users and inc_users != [AGENT_USERS_ALL]:
+            fail(f, f"C7 AGENT USERS: {AGENT_USERS_ALL} must be the only "
+                    f"includeUsers value on an agent-user policy")
+        # --- C8: licence boundary. Agent policies need Agent 365 or E7, so
+        # they ship only in the Agent 365 overlay, never in the P1 core.
+        if folder != AGENT_DIR and not is_template_dir:
+            fail(f, f"C8 AGENT LICENCE: agent policies belong in {AGENT_DIR} "
+                    f"(Agent 365 / E7 licensing), not in {folder}")
 
     # --- A10 pairing. The standard four exclude the transition group; the
     # transition variants include it. Get this backwards and a user is either
@@ -302,6 +368,78 @@ for f in sorted(policy_files):
         if not owned:
             fail(f, "A9: template instance references no instance-scoped group "
                     "(expected its own SG-CA-Excl-CA<nnn>-<NAME>)")
+
+# --- A8b: one privileged role list. generate.py ADMIN_ROLE_TABLE is the
+# source (the Tier 0 criterion is written there). The prereqs script and the
+# privileged-scope reconciler carry hardcoded copies because they run without
+# Python; CA100, CA101, CA102 and CA705 carry it as includeRoles. All six must
+# be the same set, or a role is protected by one tool and invisible to another.
+# This is a repo rule: it runs here, in CI, and not in the drift validator,
+# which runs against tenant exports that carry no scripts.
+def _admin_roles_from_generator():
+    import importlib.util
+    sys.dont_write_bytecode = True        # no __pycache__ in the tree: CI checks it is clean
+    spec = importlib.util.spec_from_file_location(
+        "vcio_generate", os.path.join(ROOT, "build", "generate.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)          # module level builds POLICIES only; writes nothing
+    return mod.ADMIN_ROLE_TABLE
+
+def _ps_role_array(rel, var):
+    path = os.path.join(ROOT, rel)
+    if not os.path.exists(path):
+        findings.append(f"A8b: {rel} not found; cannot check its role list")
+        return None
+    text = open(path, encoding="utf-8").read()
+    m = re.search(r"\$" + re.escape(var) + r"\s*=\s*@\((.*?)\n\s*\)", text, re.S)
+    if not m:
+        findings.append(f"A8b: {rel} has no ${var} = @( ... ) array")
+        return None
+    return re.findall(r"'([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})'", m.group(1))
+
+try:
+    _table = _admin_roles_from_generator()
+except Exception as e:                    # a broken generator is its own failure
+    _table = None
+    findings.append(f"A8b: could not load ADMIN_ROLE_TABLE from build/generate.py: {e}")
+if _table is not None:
+    _gen = [rid for rid, _n, _b in _table]
+    if len(_gen) != len(set(_gen)):
+        findings.append("A8b: ADMIN_ROLE_TABLE lists a role twice")
+    for _rid, _name, _basis in _table:
+        if _basis not in ("T1", "T2", "T3"):
+            findings.append(f"A8b: {_name} has no Tier 0 basis (T1, T2 or T3): {_basis!r}")
+    _gen = set(_gen)
+    for _rel, _var in (("Prereqs/Invoke-VcioCaPrereqs.ps1", "adminRoleIds"),
+                       ("Tools/Compare-VcioPrivilegedScope.ps1", "ADMIN_ROLES")):
+        _copy = _ps_role_array(_rel, _var)
+        if _copy is None:
+            continue
+        if len(_copy) != len(set(_copy)):
+            findings.append(f"A8b: {_rel} ${_var} lists a role twice")
+        _missing, _extra = sorted(_gen - set(_copy)), sorted(set(_copy) - _gen)
+        if _missing or _extra:
+            findings.append(f"A8b: {_rel} ${_var} differs from generate.py "
+                            f"ADMIN_ROLE_TABLE. Missing: {_missing} Extra: {_extra}")
+    _role_policies = {"CA100", "CA101", "CA102", "CA705"}
+    _seen_role_policies = set()
+    for _f in sorted(policy_files):
+        if "Templates/" in _f.replace(os.sep, "/") or "Transition/" in _f.replace(os.sep, "/"):
+            continue
+        try:
+            _p = json.load(open(_f, encoding="utf-8"))
+        except Exception:
+            continue                      # already reported by load()
+        _n = (_p.get("displayName") or "")[:5]
+        if _n in _role_policies:
+            _seen_role_policies.add(_n)
+            _inc = set(((_p.get("conditions") or {}).get("users") or {}).get("includeRoles") or [])
+            if _inc != _gen:
+                findings.append(f"A8b: {_p.get('displayName')} includeRoles differs from "
+                                f"ADMIN_ROLE_TABLE. Missing: {sorted(_gen - _inc)} "
+                                f"Extra: {sorted(_inc - _gen)}")
+    for _n in sorted(_role_policies - _seen_role_policies):
+        findings.append(f"A8b: {_n} not found; the privileged role list must be targeted by it")
 
 # --- required identities present ---
 for folder, patterns in REQUIRED.items():

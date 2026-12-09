@@ -22,7 +22,10 @@ Microsoft states this directly in the GDAP documentation — see [Partner securi
 
 So the exclusion is narrow: service providers are not blocked from admin portals *by CA403*, and are still held to CA103's Tier 0 requirements on the same portals. That is the design. A bare CA103 exclusion would drop both the strength requirement and the device requirement in one move and is never the answer.
 
-## The open question
+## The open questions
+
+**Do the policies evaluate for a GDAP sign-in at all?** The table above says what each policy is written to do. No Microsoft statement found, as of 2026-12-08, says whether a policy scoped to All users (CA103) or to directory roles (CA100, CA101, CA102, CA705) evaluates for a GDAP technician, who has no user object in the customer tenant and holds roles through a partner-tenant group. Microsoft also says some portals, the Exchange admin center among them, authenticate the partner only in the partner tenant, so no customer policy is in that path at all. Case 4 of the Ring 3 test (CA103 shows **applied** in the sign-in log) is what settles evaluation; until it is recorded, "applies to service providers" in the table means "written to", not "observed to".
+
 
 **Is the phishing-resistant authentication strength satisfiable over GDAP?**
 

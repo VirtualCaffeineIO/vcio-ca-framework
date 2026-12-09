@@ -1,8 +1,8 @@
 {
   "@odata.type": "#microsoft.graph.conditionalAccessPolicy",
-  "id": "b2dc6e29-d632-54bc-b839-9d4d6e9a8ba7",
+  "id": "3ce648c3-b62d-5f10-a5c9-bf20d35253b7",
   "templateId": null,
-  "displayName": "CA703-VCIO-Risk-PasswordChange-MediumUserRisk",
+  "displayName": "CA004-VCIO-Global-ProtectSecurityInfoRegistration-OPTIN",
   "createdDateTime": "2026-07-09T00:00:00.0000000Z",
   "modifiedDateTime": "2026-07-09T00:00:00.0000000Z",
   "state@odata.type": "#microsoft.graph.conditionalAccessPolicyState",
@@ -12,9 +12,7 @@
   "conditions": {
     "@odata.type": "#microsoft.graph.conditionalAccessConditionSet",
     "userRiskLevels@odata.type": "#Collection(microsoft.graph.riskLevel)",
-    "userRiskLevels": [
-      "medium"
-    ],
+    "userRiskLevels": [],
     "signInRiskLevels@odata.type": "#Collection(microsoft.graph.riskLevel)",
     "signInRiskLevels": [],
     "clientAppTypes@odata.type": "#Collection(microsoft.graph.conditionalAccessClientApp)",
@@ -22,7 +20,17 @@
       "all"
     ],
     "platforms": null,
-    "locations": null,
+    "locations": {
+      "@odata.type": "#microsoft.graph.conditionalAccessLocations",
+      "includeLocations@odata.type": "#Collection(String)",
+      "includeLocations": [
+        "All"
+      ],
+      "excludeLocations@odata.type": "#Collection(String)",
+      "excludeLocations": [
+        "AllTrusted"
+      ]
+    },
     "times": null,
     "deviceStates": null,
     "devices": null,
@@ -31,13 +39,13 @@
     "applications": {
       "@odata.type": "#microsoft.graph.conditionalAccessApplications",
       "includeApplications@odata.type": "#Collection(String)",
-      "includeApplications": [
-        "All"
-      ],
+      "includeApplications": [],
       "excludeApplications@odata.type": "#Collection(String)",
       "excludeApplications": [],
       "includeUserActions@odata.type": "#Collection(String)",
-      "includeUserActions": [],
+      "includeUserActions": [
+        "urn:user:registersecurityinfo"
+      ],
       "includeAuthenticationContextClassReferences@odata.type": "#Collection(String)",
       "includeAuthenticationContextClassReferences": [],
       "applicationFilter": null
@@ -54,25 +62,28 @@
       "includeGroups": [],
       "excludeGroups@odata.type": "#Collection(String)",
       "excludeGroups": [
-        "c1ffc28f-736e-5ce3-821d-9d14f3d8be79",
-        "07c1a51c-0c49-5590-af9c-8936fab2176b",
-        "5da229f8-bb72-5c31-86c2-f0a731733020"
+        "07c1a51c-0c49-5590-af9c-8936fab2176b"
       ],
       "includeRoles@odata.type": "#Collection(String)",
       "includeRoles": [],
       "excludeRoles@odata.type": "#Collection(String)",
       "excludeRoles": [],
       "includeGuestsOrExternalUsers": null,
-      "excludeGuestsOrExternalUsers": null
+      "excludeGuestsOrExternalUsers": {
+        "guestOrExternalUserTypes": "internalGuest,b2bCollaborationGuest,b2bCollaborationMember,b2bDirectConnectUser,otherExternalUser,serviceProvider",
+        "externalTenants": {
+          "@odata.type": "#microsoft.graph.conditionalAccessAllExternalTenants",
+          "membershipKind": "all"
+        }
+      }
     }
   },
   "grantControls": {
     "@odata.type": "#microsoft.graph.conditionalAccessGrantControls",
-    "operator": "AND",
+    "operator": "OR",
     "builtInControls@odata.type": "#Collection(microsoft.graph.conditionalAccessGrantControl)",
     "builtInControls": [
-      "mfa",
-      "passwordChange"
+      "compliantDevice"
     ],
     "customAuthenticationFactors@odata.type": "#Collection(String)",
     "customAuthenticationFactors": [],

@@ -87,6 +87,11 @@
       "Type": "Group"
     },
     {
+      "DisplayName": "SG-CA-Excl-CA705",
+      "Id": "7f534226-8770-5837-9dbd-310cb6464013",
+      "Type": "Group"
+    },
+    {
       "DisplayName": "SG-CA-Excl-CA200",
       "Id": "939e4ab5-a6b8-528e-a097-34338f068112",
       "Type": "Group"
@@ -169,11 +174,6 @@
     {
       "DisplayName": "SG-CA-Excl-CA703",
       "Id": "5da229f8-bb72-5c31-86c2-f0a731733020",
-      "Type": "Group"
-    },
-    {
-      "DisplayName": "SG-CA-Excl-CA705",
-      "Id": "7f534226-8770-5837-9dbd-310cb6464013",
       "Type": "Group"
     }
   ]

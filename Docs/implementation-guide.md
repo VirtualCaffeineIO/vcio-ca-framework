@@ -133,6 +133,30 @@ Record the old-policy-to-VCIO-equivalent mapping in the manifest (`preexistingPo
 
 ---
 
+## Phase B3: Tenant prerequisites the policies depend on
+
+Four tenant settings decide whether the shipped policies do what their names say. None of them is a Conditional Access policy, so importing the framework does not set them. The prereqs script reads each one from Graph where Graph allows, prints it at every gate, and fails the gate where it matters (the gate is named below). Where Graph publishes no read, the check is a **documented manual check** recorded in the manifest, and the gate fails until the record exists. Nothing here passes silently.
+
+| Setting | Required value | Why | Read by | Gates from |
+|---|---|---|---|---|
+| Who may Microsoft Entra join devices (Entra ID, Devices, Device settings) | A named group (the enrolment staff or Autopilot group), or nobody, or a recorded decision in `deviceSettings.joinAllUsersDecision` | Rogue device registration through device code phishing was the dominant user-tier attack of November 2026 ([Huntress](https://www.huntress.com/blog/device-code-phishing-m365-registrations)) | Graph beta `policies/deviceRegistrationPolicy`, `azureADJoin.allowedToJoin` | Ring 1 (`DeviceJoinScope`) |
+| Maximum number of devices per user | 10 or fewer (`deviceSettings.maxUserDeviceQuota`); Microsoft's default is 50 | A rogue registration needs a free slot | `userDeviceQuota` | Ring 1 (`DeviceQuota`) |
+| Require Multifactor Authentication to register or join devices | **No** | Learn: with a Register or join devices policy (CA003) this must be No, "Otherwise, Conditional Access policies with this user action aren't properly enforced" ([Learn](https://learn.microsoft.com/entra/identity/conditional-access/policy-all-users-device-registration)) | `multiFactorAuthConfiguration` = `notRequired` | Ring 2 (`Ca003DeviceSetting`) |
+| Intune: Mark devices with no compliance policy assigned as | **Not compliant** | The default is Compliant, which lets an enrolled device with no policy satisfy every require-compliant-device policy. Learn: change it when Conditional Access uses compliance ([Learn](https://learn.microsoft.com/intune/device-security/compliance/overview#compliance-policy-settings)) | Graph v1.0 `deviceManagement` `settings.secureByDefault` = true; if the read is refused, a dated `manualChecks.intuneNoPolicyNotCompliant` | Ring 3 (`IntuneNoPolicyNotCompliant`) |
+| Baseline scope enforcement (Conditional Access, Baseline scopes settings) | **Enforced**, or Customized with a recorded reason. Every resource exclusion justified | CA101, CA200, CA201, CA401 and CA200-TRANSITION are All resources policies with resource exclusions. Until enforcement is on, sign-ins that request only baseline scopes (openid, profile, User.Read and similar) pass them unevaluated: the [resource-exclusion bypass Mollema published](https://dirkjanm.io/bypassing-conditional-access-with-resource-exclusion/). Microsoft's rollout began 15 June 2026 and applies unless the tenant opted out ([Learn](https://learn.microsoft.com/entra/identity/conditional-access/concept-enforcement-resource-exclusions)) | **Manual**: open https://aka.ms/BaselineScopesSettingsUX and record `baselineScopes` in the manifest. The script runs Microsoft's own Graph query for every All resources policy with an exclusion and requires a justification for each excluded app | Ring 3 (`BaselineScopeEnforcement`) |
+
+Microsoft's query, which the script runs for you:
+
+```http
+GET https://graph.microsoft.com/v1.0/identity/conditionalAccess/policies?$filter=conditions/applications/includeApplications/any(a:a eq 'All') and conditions/applications/excludeApplications/any()&$select=id,displayName
+```
+
+The example manifest already carries a justification for each exclusion the framework ships (the two Intune apps on CA101, CA200, CA201 and CA200-TRANSITION; Office 365 and My Apps on CA401). Add one for every exclusion the tenant has added, and for every non-VCIO All resources policy the query returns. Learn notes that with enforcement on, Visual Studio Code, Azure CLI and similar public clients that request only baseline scopes now meet the policy; that is the intended effect, and a test-plan item.
+
+The script needs one more Graph scope than 2026.9.1: `Policy.Read.DeviceConfiguration`, the least-privileged permission for the device registration policy. Sign-in consent prompts for it once.
+
+---
+
 ## Phase C — Import
 
 **C1. Launch the tool** (Windows PowerShell 5.1):
@@ -152,13 +176,15 @@ Notes on what you'll see: "No migration table found" at folder selection can be 
 
 **C3. Overlay import** (P2 tenants). Repeat Bulk → Import with root `C:\vcio-ca\Config-Overlay-P2`.
 
+**C3a. Agent 365 overlay import** (only tenants licensed for Agent 365 or Microsoft 365 E7). Repeat Bulk → Import with root `C:\vcio-ca\Config-Overlay-Agent365`. Read [its README](../Config-Overlay-Agent365/README.md) first: CA600 and CA602 arrive **disabled** as placeholders, and none of the four carries a group, because groups are not supported for agents.
+
 **C4. Do not import `Templates/`.** Those are per-app patterns with placeholder IDs, instantiated manually per customer app (see README, Templates section).
 
 **C5. Verify the import.** Expected tenant state:
 
 | Where | Expect |
 |---|---|
-| Entra → Conditional Access | 28 core policies (+6 overlay), all `CA###-VCIO-*`, all report-only/off |
+| Entra → Conditional Access | 26 core policies (+4 P2 overlay, +4 Agent 365 overlay where licensed), all `CA###-VCIO-*`, all report-only, except CA600 and CA602, which arrive **disabled** |
 | Entra → Groups | 35 `SG-CA-*` groups, all empty |
 | Entra → Named locations | 3 `VCIO-NL-*` entries (placeholder values) |
 | Intune → App protection | 3 `VCIO-APP-*` policies, unassigned |
@@ -243,7 +269,7 @@ Gate: `-Gate Ring4` passes, which reads the APP assignment collection directly (
 **CA202's model changed in 2026.9.1.** It no longer filters managed devices out; it grants on compliant device **OR** app protection across the whole mobile population. A compliant device passes on compliance, an unmanaged device passes on APP, and an enrolled device that has fallen out of compliance is blocked unless a customer-added APP assignment reaches it. If that last case needs to keep working, that is an assignment you add deliberately and record in worksheet 13.
 
 ### Per-decision (no ring)
-`CA006` (geo — customer decision, after parameters) · `CA600–602` + `CA704` (agents — only after an approved-agent inventory exists) · `CA705` (token protection — pilot with admins) · `800s` instances (as classified).
+`CA006` (geo: customer decision, after parameters) · `CA600 to CA602` + `CA704` (Agent 365 overlay: only where licensed, and CA600 only after an approved-agent inventory exists; CA600 and CA602 stay disabled until their placeholder steps are done) · `CA705` (token protection: pilot with admins) · `800s` instances (as classified).
 
 ---
 

@@ -30,7 +30,9 @@
       "excludeServicePrincipals": [],
       "includeAgentIdServicePrincipals": [
         "All"
-      ]
+      ],
+      "excludeAgentIdServicePrincipals": [],
+      "agentIdServicePrincipalFilter": null
     },
     "agents": null,
     "applications": {

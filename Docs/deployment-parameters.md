@@ -10,7 +10,7 @@ Nothing in this framework carries a functional default that could lock a tenant 
 |---|---|---|---|---|
 | 1 | Break-glass account UPNs (2, cloud-only, FIDO2) | `SG-CA-BreakGlass` members | | |
 | 2 | All-employees dynamic membership rule | `SG-CA-Users` | | |
-| 3 | Admin role list confirmation (default: 23 shipped roles) | 100s policies | | |
+| 3 | Admin role list confirmation (default: 45 shipped roles, chosen by the Tier 0 criterion in the README; tenant-specific privileged holders go in `SG-CA-Privileged`, not into the role list) | 100s policies, CA705 | | |
 | 4 | Allowed countries | `VCIO-NL-AllowedCountries` | | |
 | 5 | Service account UPNs | `SG-CA-ServiceAccounts` members | | |
 | 6 | Service account egress IP ranges (per account/system) | `VCIO-NL-ServiceAccountIPs`, or `VCIO-NL-SA-<SYSTEM>` per instance | | |
@@ -27,6 +27,8 @@ Nothing in this framework carries a functional default that could lock a tenant 
 | 14a | **Cross-tenant inbound trust for compliant devices from the partner tenant** — an organizational setting, off by default | Entra cross-tenant access (companion to CA103 over GDAP) | | |
 | 15 | **`SG-CA-Privileged` membership source** — who reconciles it, how often, and at which step of the privilege-grant procedure a user is added | `SG-CA-Privileged`; `Tools/Compare-VcioPrivilegedScope.ps1` | | |
 | 16 | **`SG-CA-Transition-Hybrid` membership and EXIT date** | Group membership; manifest `transition.exitDate` | | |
+| 17 | **CA705 token protection: tenant-specific device exclusions.** Autopilot self-deploying devices (Learn: filter on the tenant's own `enrollmentProfileName`, e.g. `device.enrollmentProfileName -eq "<your self-deploying profile>"`) and bulk-enrolled devices. The shipped filter covers only the four tenant-independent types | CA705 device filter (edit in `build/generate.py` for a fork, or in the portal and record the drift) | | |
+| 18 | **CA004-OPTIN adoption** (hardened registration: compliant device outside trusted locations). Y only if every first registration happens on a trusted network or a compliant device | `build/generate.py --instance 004 Hardened` | | |
 
 ## Notes on specific parameters
 

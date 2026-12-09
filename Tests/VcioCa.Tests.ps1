@@ -418,7 +418,7 @@ Describe 'Finding 6A — the notApplied acceptance has preconditions' {
         }
         It 'an extra clause does not count' {
             Test-VcioCompliantDeviceExcludeFilter -DeviceFilter ([pscustomobject]@{
-                Mode='exclude'; Rule='device.isCompliant -eq True -or device.trustType -eq "ServerAd"' }) | Should -BeFalse
+                Mode='exclude'; Rule='device.isCompliant -eq True -or device.trustType -eq "ServerAD"' }) | Should -BeFalse
         }
         It 'an absent filter does not count' {
             Test-VcioCompliantDeviceExcludeFilter -DeviceFilter $null | Should -BeFalse

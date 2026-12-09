@@ -1,14 +1,45 @@
 # Upgrading an Existing Deployment
 
-Applies when a tenant already holds a previous version of the framework. A fresh tenant does not need this document — follow [implementation-guide.md](implementation-guide.md) instead.
+Applies when a tenant already holds a previous version of the framework. Sections run newest first; a tenant two releases behind runs them oldest first. A fresh tenant does not need this document: follow [implementation-guide.md](implementation-guide.md) instead.
 
-> **Status: the upgrade path for 2026.9.1 is not yet lab-validated.** The F2 upgrade test has not been run. Until its result is recorded in this document, an existing 2026.7.1 tenant should stay on 2026.7.1. Note that **2026.9.1 is for lab evaluation only** in any case: a fresh deployment is no more validated than an upgrade, because no live-tenant test has been run.
+> **Status: neither upgrade path (2026.7.1 → 2026.9.1, 2026.9.1 → 2026.12.1) is lab-validated.** The F2 upgrade test has not been run. Until its result is recorded in this document, an existing 2026.7.1 tenant should stay on 2026.7.1, which remains the only tenant-validated release. **2026.9.1-rc1 and 2026.12.1-rc1 are for lab evaluation only** in any case: a fresh deployment is no more validated than an upgrade, because no live-tenant test has been run.
 
 ## Before anything
 
 1. **Export.** IntuneManagement bulk export of the whole tenant, kept somewhere you can find it. This is the rollback: re-importing the previous export is how you undo the upgrade.
 2. **Record current enforcement states.** Which policies are On, which are report-only, which are off. An upgrade that silently returns an enforced policy to report-only is a security regression that nobody notices for a month.
 3. **Record customer edits.** Populated exclusion groups, real IP ranges in the named locations, added app IDs, any policy the customer edited in the portal.
+
+## 2026.9.1 → 2026.12.1
+
+> **Status: not lab-validated.** Like 2026.9.1, this upgrade path has not been run against a tenant. 2026.7.1 remains the only tenant-validated release. Everything below is written from the generator's output, not from an observed import. Whether IntuneManagement updates a same-named policy in place or creates a duplicate is exactly what the F2 test was meant to record, and it has not run; treat every "updated in place" below as the expectation to verify.
+
+### What changed shape
+
+| Policy | 2026.9.1 | 2026.12.1 | Upgrade step |
+|---|---|---|---|
+| CA703 | `CA703-VCIO-Risk-PasswordChange-MediumUserRisk` (MFA **and** password change) | `CA703-VCIO-Risk-RequireRemediation-MediumUserRisk-MembersOnly` (Require risk remediation; guests excluded) | **New display name, so the import creates a second policy.** Import, confirm the new CA703 exists in the state the old one had, then **delete the old one**. Both on together is harmless (remediation overrides password change) but leaves an unowned policy. `SG-CA-Excl-CA703` is the same group with the same ID; its membership carries over |
+| CA705 | `Config-Overlay-P2/` | `Config/` (core) | Same display name; the core import updates it in place. Added: Teams Services, `SG-CA-Privileged`, the device filter. Check its state is unchanged after import |
+| CA600, CA601, CA602 | `Config/` (core) | `Config-Overlay-Agent365/` | Same display names. **Tenant without Agent 365 or E7:** the core import no longer carries them, so they stay in the tenant as 2026.9.1 left them. Delete them, or set them Off, and record the decision |
+| CA704 | `Config-Overlay-P2/` | `Config-Overlay-Agent365/` | As above |
+| CA600, CA602 | report-only | **disabled** | Importing the overlay sets them disabled. If the tenant had either On, read the overlay README first: CA600 now targets All resources and blocks every agent without an approved-agent exclusion |
+| CA602, CA704 | `conditions.agents.includeAgentUsers` | `users.includeUsers: ["AllAgentIdUsers"]` | The old block was never in the Graph reference. If the 2026.9.1 policies imported at all, compare the tenant's export with the new JSON before importing over them |
+| CA004 | MFA, all users | MFA, **sign-in frequency every time**, guests and external users **excluded** | Updated in place. Guests no longer meet CA004; CA400 still applies to them |
+| CA100, CA101, CA102, CA705 | 23 roles | 45 roles | Updated in place. Before Ring 3 enforcement, re-run the Ring 3 gate: the phishing-resistant method check now covers holders of the 22 added roles, reader roles included |
+| CA200-T, CA204-T, CA300-T, CA301-T | filter `trustType -eq "ServerAd"` | `"ServerAD"` | Updated in place. Test plan item: confirm a hybrid joined device still matches |
+
+New in the tenant: the hardened CA004 template (instantiate only if adopted), and nothing else. No group was added or removed.
+
+### New gate checks
+
+Every gate from Ring 1 now reads the device registration policy, and Ring 3 adds the Intune compliance default and the baseline-scopes attestation. A tenant already past Ring 1 or Ring 3 should re-run its current gate after the upgrade: the new checks may fail on settings that were never checked before. Add `baselineScopes`, `deviceSettings` and, if needed, `manualChecks` to the manifest (see `Deploy/manifest.example.json`), and consent to the one new Graph scope, `Policy.Read.DeviceConfiguration`.
+
+### After the import
+
+1. Delete the old CA703 (above).
+2. Decide the agent policies (above) and record the decision.
+3. Exclude `SG-CA-BreakGlass` from every Microsoft-managed policy in the tenant and record the authoritative-policy decisions ([managed-policies.md](managed-policies.md)).
+4. Re-run the current gate, then the drift validator against a fresh export. The drift validator now WARNs on report-only non-framework policies instead of failing on them.
 
 ## 2026.7.1 → 2026.9.1
 

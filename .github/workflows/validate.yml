@@ -83,6 +83,7 @@ jobs:
           # their template-scope group/location loaders both see them.
           python3 "$FIX/build/generate.py" --instance 801 CITEST --out Templates
           python3 "$FIX/build/generate.py" --instance 500 CITEST --out Templates
+          python3 "$FIX/build/generate.py" --instance 004 CITEST --out Templates
 
           for f in \
             Templates/ConditionalAccess/CA801-VCIO-Ext-Tier0-CITEST.json \
@@ -90,7 +91,9 @@ jobs:
             Templates/Groups/SG-CA-Excl-CA801-CITEST.json \
             Templates/Groups/SG-CA-Excl-CA500-CITEST.json \
             Templates/Groups/SG-CA-SA-CITEST.json \
-            Templates/NamedLocations/VCIO-NL-SA-CITEST.json
+            Templates/NamedLocations/VCIO-NL-SA-CITEST.json \
+            Templates/ConditionalAccess/CA004-VCIO-Global-ProtectSecurityInfoRegistration-CITEST.json \
+            Templates/Groups/SG-CA-Excl-CA004-CITEST.json
           do
             test -f "$FIX/$f" || { echo "::error::instance fixture did not produce $f"; exit 1; }
           done
@@ -127,6 +130,7 @@ jobs:
       - name: Policy tree count
         run: |
           count=$(find Config/ConditionalAccess Config-Overlay-P2/ConditionalAccess \
+                       Config-Overlay-Agent365/ConditionalAccess \
                        Templates/ConditionalAccess Transition/ConditionalAccess \
                        -name 'CA*.json' | wc -l)
           echo "Policy tree: $count files"

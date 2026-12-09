@@ -1,8 +1,8 @@
 {
   "@odata.type": "#microsoft.graph.conditionalAccessPolicy",
-  "id": "9c9c7fe2-dceb-55cd-907f-72aeff3ffc37",
+  "id": "13529378-e7c9-586a-8af4-d3c0b9e6e4c1",
   "templateId": null,
-  "displayName": "CA602-VCIO-Agents-CompliantDevice-AgentUsers",
+  "displayName": "CA704-VCIO-Agents-BlockRiskyAgentUsers",
   "createdDateTime": "2026-07-09T00:00:00.0000000Z",
   "modifiedDateTime": "2026-07-09T00:00:00.0000000Z",
   "state@odata.type": "#microsoft.graph.conditionalAccessPolicyState",
@@ -25,14 +25,7 @@
     "deviceStates": null,
     "devices": null,
     "clientApplications": null,
-    "agents": {
-      "@odata.type": "#microsoft.graph.conditionalAccessAgents",
-      "includeAgentUsers": [
-        "All"
-      ],
-      "excludeAgentUsers": [],
-      "agentFilter": null
-    },
+    "agents": null,
     "applications": {
       "@odata.type": "#microsoft.graph.conditionalAccessApplications",
       "includeApplications@odata.type": "#Collection(String)",
@@ -51,7 +44,7 @@
       "@odata.type": "#microsoft.graph.conditionalAccessUsers",
       "includeUsers@odata.type": "#Collection(String)",
       "includeUsers": [
-        "None"
+        "AllAgentIdUsers"
       ],
       "excludeUsers@odata.type": "#Collection(String)",
       "excludeUsers": [],
@@ -65,14 +58,16 @@
       "excludeRoles": [],
       "includeGuestsOrExternalUsers": null,
       "excludeGuestsOrExternalUsers": null
-    }
+    },
+    "agentIdRiskLevels@odata.type": "#microsoft.graph.conditionalAccessAgentIdRiskLevels",
+    "agentIdRiskLevels": "medium,high"
   },
   "grantControls": {
     "@odata.type": "#microsoft.graph.conditionalAccessGrantControls",
     "operator": "OR",
     "builtInControls@odata.type": "#Collection(microsoft.graph.conditionalAccessGrantControl)",
     "builtInControls": [
-      "compliantDevice"
+      "block"
     ],
     "customAuthenticationFactors@odata.type": "#Collection(String)",
     "customAuthenticationFactors": [],
