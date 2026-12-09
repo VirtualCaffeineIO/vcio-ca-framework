@@ -467,9 +467,10 @@ add(C, "402", "Guests-SessionHygiene",
 # A5 — serviceProvider excluded. A GDAP partner technician reaching the admin
 # portals is the delivery model, not an intrusion; blocking it here breaks the
 # engagement and pushes the customer toward a standing local admin account,
-# which is worse. Service providers stay governed by CA400 (MFA, home-tenant
-# enforced), CA402 (session hygiene), CA103 (Tier 0 control plane) and their
-# home tenant's own controls. See Docs/partner-access.md.
+# which is worse. CA400 (MFA, home-tenant enforced), CA402 (session hygiene)
+# and CA103 (Tier 0 control plane) are written to reach service providers;
+# whether they evaluate for a GDAP sign-in is untested until the Ring 2/3
+# partner tests are recorded. See Docs/partner-access.md.
 add(C, "403", "Guests-BlockAdminPortals",
     users=users_block(guests=GUEST_NO_SP), apps=apps_block([PORTALS]),
     grant_ctl=grant(builtin=["block"]))

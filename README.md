@@ -82,7 +82,7 @@ The prereqs script runs **twice** — some checks only make sense before import,
 ### Core — Externals (400s), Non-interactive (500s)
 | Policy | Control |
 |---|---|
-| CA400–CA403 | Guest MFA (incl. service providers), default-deny apps, session hygiene, admin-portal block. **CA403 excludes service providers** — GDAP partners still fall under CA400, CA402 and CA103: [Docs/partner-access.md](Docs/partner-access.md) |
+| CA400–CA403 | Guest MFA (incl. service providers), default-deny apps, session hygiene, admin-portal block. **CA403 excludes service providers.** CA400, CA402 and CA103 are written to reach GDAP partner technicians, but whether they evaluate for a GDAP sign-in, and whether CA103 can be satisfied over GDAP, is **untested**: the Ring 2 and Ring 3 partner tests decide it ([Docs/partner-access.md](Docs/partner-access.md)) |
 | CA500 ServiceAccounts-IPFence | Block outside named IP ranges — **parameter required**. Enables in **Ring 1** with CA002, because the MFA exemption and the fence are two halves of one decision |
 | CA501 ServiceAccounts-RestrictApps | Default-deny apps for service accounts (add assigned apps as exclusions). No ring — owner and deadline in worksheet item 6a, after discovery |
 
@@ -124,6 +124,15 @@ That writes the policy, a dedicated `SG-CA-Excl-CA801-Salesforce` group with its
 
 The [runbook](Docs/runbook.md) is part of the framework, not an appendix: exclusion groups ship empty with named owners, quarterly access reviews, and membership-change alerting; break-glass gets a quarterly sign-in test; report-only policies get a monthly decision (enable, extend, or remove) so nothing ages into shelfware; and every change is preceded by an IntuneManagement export.
 
+**Report-only enforces nothing.** Every policy imports report-only, and until a ring switches it On it protects nobody: it does not prompt, block or apply a session control. Report-only cannot evaluate the user-action policies (CA003, CA004) at all, and compliant-device policies in report-only can prompt macOS, iOS and Android users to pick a device certificate. Details, and the enforcement order with CA001 first, in the [runbook](Docs/runbook.md#report-only-enforces-nothing).
+
+Four more documents belong to the operating model:
+
+* [Docs/managed-policies.md](Docs/managed-policies.md): Microsoft-managed policies (expect them; exclude break-glass in each; which policy is authoritative in each duplicate pair; the remediation policy that report-only CA700 and CA703 do not suppress), and what happens when Microsoft's Conditional Access agents propose policies. The framework is the authority, and the drift validator expects their report-only policies.
+* [Docs/outside-conditional-access.md](Docs/outside-conditional-access.md): the settings Conditional Access cannot replace. Users can create agent blueprints: No; consent restriction and the admin consent workflow; application management policies; and the plain statement that CA500 and CA501 do nothing for app registrations.
+* [Docs/authentication-methods.md](Docs/authentication-methods.md): the SMS and voice retirement dates (1 February 2027, and 1 July 2027 for Global Administrators and external users), internal guests, break-glass under mandatory MFA, the three populations CA301 blocks, compliance grace periods, and the Intune Enrollment service principal.
+* [Docs/test-plan.md](Docs/test-plan.md): what has not been tested, in the order the first lab session should test it.
+
 ## Troubleshooting
 
 Most classic import failures are prevented by the prereqs script — run it with `-Fix` before import and `ServicePrincipalNotFound` should never appear. The ones worth knowing about:
@@ -135,7 +144,7 @@ Most classic import failures are prevented by the prereqs script — run it with
 | Teams Rooms, IoT, or TV/console sign-ins fail after Ring 1 | CA001 blocks device code flow, which these devices legitimately use | Put the resource accounts in `SG-CA-Excl-CA001` — fenced, owned, reviewed like any exception. Don't turn the policy off. Note this does **not** exempt them from CA007 (auth transfer), which is the point of the split |
 | Entra Connect sync fails after Ring 1 | The sync account cannot perform interactive MFA | Nothing to do — CA002 exempts the Directory Synchronization Accounts role (`d29b2b05-…`) by design. Do **not** add the sync account to `SG-CA-ServiceAccounts`; that group's fence carries the application servers' egress, not the Connect server's. Optional fencing is a dedicated `CA500-…-DirSync` instance on `SG-CA-SA-DirSync` |
 | Unmanaged browser users can still download from SharePoint | CA300's app-enforced restrictions are set on the policy but not switched on service-side | `Set-SPOTenant -ConditionalAccessPolicy AllowLimitedAccess`, and every OWA mailbox policy in-scope users are mapped to. There is no organization-level Exchange switch — see [Docs/app-enforced-restrictions.md](Docs/app-enforced-restrictions.md) |
-| Partner technician can't reach the admin portals | Pre-2026.9.1 CA403 blocked service providers | Fixed in 2026.9.1 — CA403 excludes `serviceProvider`. CA103 still applies to them; see [Docs/partner-access.md](Docs/partner-access.md) |
+| Partner technician can't reach the admin portals | Pre-2026.9.1 CA403 blocked service providers | Fixed in 2026.9.1 — CA403 excludes `serviceProvider`. CA103 is written to apply to them, untested until the Ring 3 partner test is recorded; see [Docs/partner-access.md](Docs/partner-access.md) |
 | Users prompted to "set up your account" in a loop on personal mobile | CA202 requires app protection but APP policies aren't assigned to the user | Assign the `Config/AppProtection` baseline to `SG-CA-Users` (the prereqs script warns about this before Ring 4) |
 | Windows MAM policy missing after import (2 of 3 APP policies present) | IntuneManagement does not import the `windowsManagedAppProtection` object type | Run `Prereqs/Invoke-VcioCaPrereqs.ps1 -Fix` — it creates the Windows Edge MAM policy directly via Graph from the shipped JSON |
 | Autopilot Device Preparation (v2) devices hang in OOBE | Automated enrollment can't satisfy CA203's MFA | Use the time-boxed provisioning exclusion or staging-bench named location per [Docs/onboarding.md](Docs/onboarding.md) — never a permanent exclusion |

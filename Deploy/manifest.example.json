@@ -93,7 +93,7 @@
       }
     ]
   },
-  "_partnerTenants": "D5. GDAP partner tenants. Their MFA is home-tenant enforced and always trusted; compliant-device trust is the separate inbound cross-tenant setting (worksheet item 14a). CA403 excludes serviceProvider; CA400, CA402 and CA103 still apply.",
+  "_partnerTenants": "D5. GDAP partner tenants. Their MFA is home-tenant enforced and always trusted; compliant-device trust is the separate inbound cross-tenant setting (worksheet item 14a). CA403 excludes serviceProvider. CA400, CA402 and CA103 are written to reach partner technicians; whether they evaluate over GDAP is untested until partnerAccessTests records the Ring 2 and Ring 3 results (Docs/partner-access.md).",
   "partnerTenants": [
     {
       "tenantId": "00000000-0000-0000-0000-000000000000",

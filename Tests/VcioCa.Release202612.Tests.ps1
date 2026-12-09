@@ -401,3 +401,60 @@ Describe '2026.12.1 section D: prerequisite checks' {
         }
     }
 }
+
+# ==========================================================================
+Describe '2026.12.1 section E: the drift validator expects non-framework policies' {
+
+    BeforeAll {
+        function Add-ForeignPolicy([string]$Tree, [string]$Name, [string]$State) {
+            $j = [ordered]@{ id = [guid]::NewGuid().ToString(); displayName = $Name; state = $State
+                conditions = @{ users = @{ includeUsers = @('All') }; applications = @{ includeApplications = @('All') } }
+                grantControls = @{ operator = 'OR'; builtInControls = @('mfa') } }
+            $f = Join-Path $Tree "Config/ConditionalAccess/$Name.json"
+            [System.IO.File]::WriteAllText($f, ($j | ConvertTo-Json -Depth 10), [System.Text.UTF8Encoding]::new($false))
+        }
+    }
+
+    It 'a report-only Microsoft-managed policy is a WARN, not a finding' {
+        $tree = New-TreeCopy
+        try {
+            Add-ForeignPolicy $tree 'Multifactor authentication for all users' 'enabledForReportingButNotEnforced'
+            $out = & pwsh -NoProfile -File (Join-Path $tree 'Tools/Test-VcioCaBaseline.ps1') -Path $tree 2>&1 | Out-String
+            $LASTEXITCODE | Should -Be 0 -Because $out
+            $out | Should -Match "\[WARN\].*non-framework policy 'Multifactor authentication for all users'"
+        } finally { Remove-Item $tree -Recurse -Force }
+    }
+
+    It 'an ENFORCED unmapped non-framework policy is a finding' {
+        $tree = New-TreeCopy
+        try {
+            Add-ForeignPolicy $tree 'Legacy MFA policy' 'enabled'
+            $out = & pwsh -NoProfile -File (Join-Path $tree 'Tools/Test-VcioCaBaseline.ps1') -Path $tree 2>&1 | Out-String
+            $LASTEXITCODE | Should -Not -Be 0
+            $out | Should -Match "non-framework policy 'Legacy MFA policy' is ENFORCED"
+        } finally { Remove-Item $tree -Recurse -Force }
+    }
+
+    It 'an enforced policy mapped in the manifest is INFO, not a finding' {
+        $tree = New-TreeCopy
+        try {
+            Add-ForeignPolicy $tree 'Legacy MFA policy' 'enabled'
+            $mf = Join-Path $tree 'manifest.json'
+            '{ "tenantId": "t", "fencingMode": "Shared", "preexistingPolicies": [ { "displayName": "Legacy MFA policy", "vcioEquivalent": "CA002-VCIO-Global-MFA" } ] }' |
+                Set-Content -Path $mf -Encoding utf8NoBOM
+            $out = & pwsh -NoProfile -File (Join-Path $tree 'Tools/Test-VcioCaBaseline.ps1') -Path $tree -Manifest $mf 2>&1 | Out-String
+            $out | Should -Match '\[INFO\] Legacy MFA policy : mapped'
+            $out | Should -Not -Match "'Legacy MFA policy' is ENFORCED"
+        } finally { Remove-Item $tree -Recurse -Force }
+    }
+
+    It 'the release validator still rejects any non-framework policy in the repo' {
+        $tree = New-TreeCopy
+        try {
+            Add-ForeignPolicy $tree 'Multifactor authentication for all users' 'enabledForReportingButNotEnforced'
+            $out = & $script:Python (Join-Path $tree 'build/validate.py') 2>&1 | Out-String
+            $LASTEXITCODE | Should -Not -Be 0
+            $out | Should -Match 'CAnnn-VCIO'
+        } finally { Remove-Item $tree -Recurse -Force }
+    }
+}

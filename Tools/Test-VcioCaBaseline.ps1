@@ -19,6 +19,11 @@
       - C7  Agent policies carry no groups; AllAgentIdUsers stands alone
       - C8  Agent policies ship only in Config-Overlay-Agent365/
       - C9  riskRemediation / passwordChange obey Graph's stated constraints
+
+    Non-framework policies in an export (drift only): mapped in the manifest's
+    preexistingPolicies = INFO; report-only or Off = WARN (Microsoft-managed
+    and agent-proposed policies arrive that way); enforced and unmapped =
+    finding. The release validator still fails any of them in the repo.
       - A10 Transition pairing: the standard four exclude the group, the
             variants include it
       - A9  Template instances own their exclusion group
@@ -176,6 +181,20 @@ foreach ($d in $policyDirs) {
 }
 $transitionPolicies = @()
 
+# 2026.12.1 E: a tenant export holds policies the framework did not write:
+# Microsoft-managed policies, and policies Microsoft's Conditional Access
+# agents propose, both of which arrive report-only. Mapped ones (manifest
+# preexistingPolicies) are INFO, unmapped report-only/Off ones are WARN, and
+# only an unmapped ENFORCED one is a finding. See Docs/managed-policies.md.
+$mappedForeign = @()
+if ($Manifest -and (Test-Path $Manifest)) {
+    $mfEarly = Get-Content -Raw $Manifest | ConvertFrom-Json
+    if ($mfEarly.PSObject.Properties.Name -contains 'preexistingPolicies') {
+        $mappedForeign = @($mfEarly.preexistingPolicies | ForEach-Object { $_.displayName } | Where-Object { $_ })
+    }
+}
+$foreign = New-Object System.Collections.Generic.List[string]
+
 foreach ($entry in $policyFiles) {
     $file = $entry.File
     $p = Read-JsonStrict $file.FullName
@@ -192,10 +211,17 @@ foreach ($entry in $policyFiles) {
     $isShippedTemplate = $isTemplateDir -and ($name -like '*-APPNAME' -or $name -like '*-SYSTEMNAME')
     $isInstance = $isTemplateDir -and -not $isShippedTemplate
 
-    if ($file.Name -ne "$name.json") { $findings.Add("$rel : filename does not match displayName '$name'") }
     if ($name -notmatch '^CA(\d{3})-VCIO-') {
-        $findings.Add("$rel : displayName does not match CAnnn-VCIO-* convention"); continue
+        if ($name -in $mappedForeign) {
+            $foreign.Add("$name : mapped in manifest preexistingPolicies")
+        } elseif ($p.state -in @('enabledForReportingButNotEnforced','disabled')) {
+            $warnings.Add("$rel : non-framework policy '$name' is $($p.state) — expected for Microsoft-managed and agent-proposed policies; decide it at the monthly report-only review (Docs/managed-policies.md)")
+        } else {
+            $findings.Add("$rel : non-framework policy '$name' is ENFORCED ('$($p.state)') and not mapped in manifest preexistingPolicies — map it to its framework equivalent or turn it off (Docs/managed-policies.md)")
+        }
+        continue
     }
+    if ($file.Name -ne "$name.json") { $findings.Add("$rel : filename does not match displayName '$name'") }
     $nnn = $Matches[1]
     if ($p.state -notin $validStates) { $findings.Add("$rel : invalid state '$($p.state)'") }
     if ($isTransition) { $transitionPolicies += [pscustomobject]@{ Name = $name; State = $p.state } }
@@ -511,6 +537,7 @@ $total = $policyFiles.Count
 Write-Host ("Checked {0} policies, {1} core groups (+{2} template-scope), {3} named locations." -f `
     $total, $coreGroups.Count, ($groups.Count - $coreGroups.Count), $locations.Count)
 foreach ($s in $skipped)  { Write-Host "  [SKIP] $s" -ForegroundColor DarkGray }
+foreach ($f in $foreign)  { Write-Host "  [INFO] $f" -ForegroundColor DarkGray }
 foreach ($w in $warnings) { Write-Host "  [WARN] $w" -ForegroundColor Yellow }
 if ($findings.Count) {
     Write-Host "`n$($findings.Count) FINDINGS:" -ForegroundColor Red
